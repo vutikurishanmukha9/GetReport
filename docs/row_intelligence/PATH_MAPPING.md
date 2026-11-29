@@ -10,7 +10,8 @@ Paths are relative to the repository root.
 | Full cleaning run for PROTECT integrity | `Backend/app/services/data_processing.py`, entry point `clean_data`. |
 | PII detection | `Backend/app/services/pii_guard.py`, called from the engine's `_apply_pii_protection`. |
 | `tests/row_intelligence/` | `Backend/tests/row_intelligence/` for new PRD tests. Existing coverage remains in `Backend/tests/test_row_intelligence.py`, `Backend/tests/test_text_intelligence.py`, and `Backend/tests/test_date_cleaning.py`. |
-| New engine subpackages | Under `Backend/app/services/row_intelligence/` when introduced. The benchmark CLI runs from `Backend/`. |
+| `app/services/row_intelligence/benchmark/` | Phase 1 uses `Backend/app/services/row_intelligence_benchmark/` while the engine is a standalone module. Phase 2 moves the harness into the engine package and enables the PRD's final CLI path. Both commands run from `Backend/`. |
+| Other new engine subpackages | Under `Backend/app/services/row_intelligence/` when introduced. |
 | CI | `.github/workflows/ci.yml`; the backend job runs from `Backend/`. |
 | `docs/row_intelligence/` | `docs/row_intelligence/` at the repository root. |
 
