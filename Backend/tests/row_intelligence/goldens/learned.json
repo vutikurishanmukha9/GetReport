@@ -1,0 +1,3956 @@
+{
+  "summary": {
+    "rows_scanned": 480,
+    "verdicts": {
+      "PROTECT": 477,
+      "REVIEW": 3,
+      "FIX": 0,
+      "EXCLUDE": 0
+    },
+    "untouched_pct": 99.38,
+    "touchable_rows": 0,
+    "untouchable_rows": 480,
+    "protected_columns": [],
+    "id_columns": [],
+    "numeric_text_columns": [],
+    "by_reason": {
+      "relationship_violation": 3
+    },
+    "non_imputable_columns": {},
+    "learned": {
+      "ran": true,
+      "reason": "ok",
+      "method": "cross_column_prediction",
+      "judged_columns": {
+        "age": {
+          "r2": 0.998,
+          "flagged": 0,
+          "threshold": 34.1
+        },
+        "experience": {
+          "r2": 0.998,
+          "flagged": 0,
+          "threshold": 28.8
+        },
+        "salary": {
+          "r2": 0.998,
+          "flagged": 3,
+          "threshold": 17.4
+        }
+      },
+      "skipped_columns": {},
+      "rows_flagged": 3,
+      "text": {
+        "ran": true,
+        "format_checked": {},
+        "variants": {},
+        "conflicts": {},
+        "conflicts_skipped_columns": {},
+        "skipped": {},
+        "errors": [],
+        "conflicts_skipped": "too_few_usable_columns"
+      }
+    }
+  },
+  "roles": {
+    "age": "numeric",
+    "experience": "numeric",
+    "salary": "numeric"
+  },
+  "flags": [
+    {
+      "code": "relationship_violation",
+      "verdict": "REVIEW",
+      "column": "salary",
+      "context_column": null,
+      "positions": [
+        100,
+        101,
+        102
+      ]
+    }
+  ],
+  "severity": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "explanations": {
+    "100": [
+      {
+        "column": "salary",
+        "value": 103923.14573076597,
+        "expected": 56044,
+        "z": 62.9
+      }
+    ],
+    "101": [
+      {
+        "column": "salary",
+        "value": 81399.16205819073,
+        "expected": 34223,
+        "z": 62.0
+      }
+    ],
+    "102": [
+      {
+        "column": "salary",
+        "value": 125937.0080986441,
+        "expected": 77811,
+        "z": 63.3
+      }
+    ]
+  },
+  "audit_schema": {
+    "row_id": "Int64",
+    "verdict": "String",
+    "reasons": "List(String)",
+    "why": "String",
+    "authorized_edits": "List(String)"
+  },
+  "audit": [
+    {
+      "row_id": 0,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 1,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 2,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 3,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 4,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 5,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 6,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 7,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 8,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 9,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 10,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 11,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 12,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 13,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 14,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 15,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 16,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 17,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 18,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 19,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 20,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 21,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 22,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 23,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 24,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 25,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 26,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 27,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 28,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 29,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 30,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 31,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 32,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 33,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 34,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 35,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 36,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 37,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 38,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 39,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 40,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 41,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 42,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 43,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 44,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 45,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 46,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 47,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 48,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 49,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 50,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 51,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 52,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 53,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 54,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 55,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 56,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 57,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 58,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 59,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 60,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 61,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 62,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 63,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 64,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 65,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 66,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 67,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 68,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 69,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 70,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 71,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 72,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 73,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 74,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 75,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 76,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 77,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 78,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 79,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 80,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 81,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 82,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 83,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 84,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 85,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 86,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 87,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 88,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 89,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 90,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 91,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 92,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 93,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 94,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 95,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 96,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 97,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 98,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 99,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 100,
+      "verdict": "REVIEW",
+      "reasons": [
+        "relationship_violation:salary"
+      ],
+      "why": "salary=103923.14573076597 (expected about 56044 given the rest of the row)",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 101,
+      "verdict": "REVIEW",
+      "reasons": [
+        "relationship_violation:salary"
+      ],
+      "why": "salary=81399.16205819073 (expected about 34223 given the rest of the row)",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 102,
+      "verdict": "REVIEW",
+      "reasons": [
+        "relationship_violation:salary"
+      ],
+      "why": "salary=125937.0080986441 (expected about 77811 given the rest of the row)",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 103,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 104,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 105,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 106,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 107,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 108,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 109,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 110,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 111,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 112,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 113,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 114,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 115,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 116,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 117,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 118,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 119,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 120,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 121,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 122,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 123,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 124,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 125,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 126,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 127,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 128,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 129,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 130,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 131,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 132,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 133,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 134,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 135,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 136,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 137,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 138,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 139,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 140,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 141,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 142,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 143,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 144,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 145,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 146,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 147,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 148,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 149,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 150,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 151,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 152,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 153,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 154,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 155,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 156,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 157,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 158,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 159,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 160,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 161,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 162,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 163,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 164,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 165,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 166,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 167,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 168,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 169,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 170,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 171,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 172,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 173,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 174,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 175,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 176,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 177,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 178,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 179,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 180,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 181,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 182,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 183,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 184,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 185,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 186,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 187,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 188,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 189,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 190,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 191,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 192,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 193,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 194,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 195,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 196,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 197,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 198,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 199,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 200,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 201,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 202,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 203,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 204,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 205,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 206,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 207,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 208,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 209,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 210,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 211,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 212,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 213,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 214,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 215,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 216,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 217,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 218,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 219,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 220,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 221,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 222,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 223,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 224,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 225,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 226,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 227,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 228,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 229,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 230,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 231,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 232,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 233,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 234,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 235,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 236,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 237,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 238,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 239,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 240,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 241,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 242,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 243,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 244,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 245,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 246,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 247,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 248,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 249,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 250,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 251,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 252,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 253,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 254,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 255,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 256,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 257,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 258,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 259,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 260,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 261,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 262,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 263,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 264,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 265,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 266,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 267,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 268,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 269,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 270,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 271,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 272,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 273,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 274,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 275,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 276,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 277,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 278,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 279,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 280,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 281,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 282,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 283,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 284,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 285,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 286,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 287,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 288,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 289,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 290,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 291,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 292,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 293,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 294,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 295,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 296,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 297,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 298,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 299,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 300,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 301,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 302,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 303,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 304,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 305,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 306,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 307,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 308,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 309,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 310,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 311,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 312,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 313,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 314,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 315,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 316,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 317,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 318,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 319,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 320,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 321,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 322,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 323,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 324,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 325,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 326,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 327,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 328,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 329,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 330,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 331,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 332,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 333,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 334,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 335,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 336,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 337,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 338,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 339,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 340,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 341,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 342,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 343,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 344,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 345,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 346,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 347,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 348,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 349,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 350,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 351,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 352,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 353,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 354,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 355,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 356,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 357,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 358,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 359,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 360,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 361,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 362,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 363,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 364,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 365,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 366,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 367,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 368,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 369,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 370,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 371,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 372,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 373,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 374,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 375,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 376,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 377,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 378,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 379,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 380,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 381,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 382,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 383,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 384,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 385,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 386,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 387,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 388,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 389,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 390,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 391,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 392,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 393,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 394,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 395,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 396,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 397,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 398,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 399,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 400,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 401,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 402,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 403,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 404,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 405,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 406,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 407,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 408,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 409,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 410,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 411,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 412,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 413,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 414,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 415,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 416,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 417,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 418,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 419,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 420,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 421,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 422,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 423,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 424,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 425,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 426,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 427,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 428,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 429,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 430,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 431,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 432,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 433,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 434,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 435,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 436,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 437,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 438,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 439,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 440,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 441,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 442,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 443,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 444,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 445,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 446,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 447,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 448,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 449,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 450,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 451,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 452,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 453,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 454,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 455,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 456,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 457,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 458,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 459,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 460,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 461,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 462,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 463,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 464,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 465,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 466,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 467,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 468,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 469,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 470,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 471,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 472,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 473,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 474,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 475,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 476,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 477,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 478,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 479,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    }
+  ]
+}

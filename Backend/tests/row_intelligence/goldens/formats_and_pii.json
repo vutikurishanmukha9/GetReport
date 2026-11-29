@@ -1,0 +1,610 @@
+{
+  "summary": {
+    "rows_scanned": 40,
+    "verdicts": {
+      "PROTECT": 0,
+      "REVIEW": 2,
+      "FIX": 38,
+      "EXCLUDE": 0
+    },
+    "untouched_pct": 0.0,
+    "touchable_rows": 38,
+    "untouchable_rows": 2,
+    "protected_columns": [
+      "access_token"
+    ],
+    "id_columns": [
+      "contact_phone",
+      "email",
+      "order_id"
+    ],
+    "numeric_text_columns": [],
+    "by_reason": {
+      "format_date": 39,
+      "unparsed_date": 1,
+      "invalid_email": 1
+    },
+    "non_imputable_columns": {},
+    "learned": {
+      "ran": false,
+      "reason": "disabled",
+      "text": {
+        "ran": true,
+        "format_checked": {},
+        "variants": {},
+        "conflicts": {},
+        "conflicts_skipped_columns": {},
+        "skipped": {},
+        "errors": [],
+        "conflicts_skipped": "too_few_rows (40 < 300)"
+      }
+    }
+  },
+  "roles": {
+    "order_id": "id",
+    "region": "text",
+    "quantity": "numeric",
+    "amount": "numeric",
+    "status": "text",
+    "order_date": "text",
+    "contact_phone": "id",
+    "access_token": "protected",
+    "email": "id"
+  },
+  "flags": [
+    {
+      "code": "unparsed_date",
+      "verdict": "REVIEW",
+      "column": "order_date",
+      "context_column": null,
+      "positions": [
+        2
+      ]
+    },
+    {
+      "code": "format_date",
+      "verdict": "FIX",
+      "column": "order_date",
+      "context_column": null,
+      "positions": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39
+      ]
+    },
+    {
+      "code": "invalid_email",
+      "verdict": "REVIEW",
+      "column": "email",
+      "context_column": null,
+      "positions": [
+        0
+      ]
+    }
+  ],
+  "severity": [
+    1,
+    2,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+  ],
+  "explanations": {},
+  "audit_schema": {
+    "row_id": "Int64",
+    "verdict": "String",
+    "reasons": "List(String)",
+    "why": "String",
+    "authorized_edits": "List(String)"
+  },
+  "audit": [
+    {
+      "row_id": 0,
+      "verdict": "REVIEW",
+      "reasons": [
+        "format_date:order_date",
+        "invalid_email:email"
+      ],
+      "why": "Automatic edits are withheld (format_date:order_date, invalid_email:email).",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 1,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 2,
+      "verdict": "REVIEW",
+      "reasons": [
+        "unparsed_date:order_date"
+      ],
+      "why": "Automatic edits are withheld (unparsed_date:order_date).",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 3,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 4,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 5,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 6,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 7,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 8,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 9,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 10,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 11,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 12,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 13,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 14,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 15,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 16,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 17,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 18,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 19,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 20,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 21,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 22,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 23,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 24,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 25,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 26,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 27,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 28,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 29,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 30,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 31,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 32,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 33,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 34,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 35,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 36,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 37,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 38,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    },
+    {
+      "row_id": 39,
+      "verdict": "FIX",
+      "reasons": [
+        "format_date:order_date"
+      ],
+      "why": "Only the listed cell edits are eligible (format_date:order_date).",
+      "authorized_edits": [
+        "format_date:order_date"
+      ]
+    }
+  ]
+}

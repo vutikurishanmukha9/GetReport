@@ -1,0 +1,107 @@
+{
+  "summary": {
+    "rows_scanned": 4,
+    "verdicts": {
+      "PROTECT": 2,
+      "REVIEW": 0,
+      "FIX": 0,
+      "EXCLUDE": 2
+    },
+    "untouched_pct": 50.0,
+    "touchable_rows": 0,
+    "untouchable_rows": 4,
+    "protected_columns": [],
+    "id_columns": [],
+    "numeric_text_columns": [],
+    "by_reason": {
+      "blank_row": 1,
+      "exact_duplicate": 1
+    },
+    "non_imputable_columns": {},
+    "learned": {
+      "ran": false,
+      "reason": "disabled",
+      "text": {
+        "ran": true,
+        "format_checked": {},
+        "variants": {},
+        "conflicts": {},
+        "conflicts_skipped_columns": {},
+        "skipped": {},
+        "errors": [],
+        "conflicts_skipped": "too_few_rows (2 < 300)"
+      }
+    }
+  },
+  "roles": {
+    "description": "text"
+  },
+  "flags": [
+    {
+      "code": "blank_row",
+      "verdict": "EXCLUDE",
+      "column": null,
+      "context_column": null,
+      "positions": [
+        2
+      ]
+    },
+    {
+      "code": "exact_duplicate",
+      "verdict": "EXCLUDE",
+      "column": null,
+      "context_column": null,
+      "positions": [
+        3
+      ]
+    }
+  ],
+  "severity": [
+    0,
+    0,
+    3,
+    3
+  ],
+  "explanations": {},
+  "audit_schema": {
+    "row_id": "Int64",
+    "verdict": "String",
+    "reasons": "List(String)",
+    "why": "String",
+    "authorized_edits": "List(String)"
+  },
+  "audit": [
+    {
+      "row_id": 0,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 1,
+      "verdict": "PROTECT",
+      "reasons": [],
+      "why": "No automatic edit is warranted.",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 2,
+      "verdict": "EXCLUDE",
+      "reasons": [
+        "blank_row"
+      ],
+      "why": "Omit this row from the cleaned copy (blank_row).",
+      "authorized_edits": []
+    },
+    {
+      "row_id": 3,
+      "verdict": "EXCLUDE",
+      "reasons": [
+        "exact_duplicate"
+      ],
+      "why": "Omit this row from the cleaned copy (exact_duplicate).",
+      "authorized_edits": []
+    }
+  ]
+}
