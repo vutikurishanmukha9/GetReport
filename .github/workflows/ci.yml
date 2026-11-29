@@ -40,6 +40,43 @@ jobs:
           PYTHONDONTWRITEBYTECODE: 1
           PYTHONPATH: .
 
+  row-intelligence-benchmark:
+    name: Row Intelligence safety benchmark
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Backend
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      POLARS_MAX_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+          enable-cache: true
+          cache-dependency-glob: "Backend/requirements*.txt"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv pip install --system -r requirements.txt
+
+      - name: Measure and check the safety thresholds
+        run: python -m app.services.row_intelligence_benchmark.run --seed 0 --out reports/ri_benchmark.json --check
+
+      - name: Publish the benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: row-intelligence-benchmark
+          path: Backend/reports/ri_benchmark.json
+          if-no-files-found: warn
+
   # ─── Frontend: Lint, Type Check, Test & Build ──────────────────────────────────
   frontend:
     name: Frontend CI

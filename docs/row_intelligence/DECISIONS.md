@@ -13,3 +13,9 @@
 
 - **INV-6.** Imputing a missing integer measure can widen the entire column from `Int64` to `Float64`, including intact values belonging to PROTECT records. Hypothesis found this with four rows and one missing value. A strict expected-failure regression captures the integer case, and the generated integrity property still checks exact schema and values for floating-point measures.
 - **INV-7.** The optional-layer transaction copies the flag list but shares the existing flags' arrays. A failing layer that changes a mask in place can leak that change. The test suite checks rollback for append-only layers and records the in-place mutation case as a strict expected failure.
+
+## Phase 1
+
+- Score a date cell as an expected FIX only when the injected value departs from the clean source format. A mixed-format column does not itself justify editing rows whose dates are already in the source format.
+- Score an incorrect summary total as REVIEW because its values do not reconcile with the detail records.
+- Measure the legacy behavior before changing detectors. The benchmark job enforces the published safety targets, so a baseline outside those targets fails visibly and retains its report.
