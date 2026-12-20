@@ -1025,8 +1025,11 @@
 @media (prefers-reduced-motion: no-preference) {
   .home-hero-section::before,
   .home-hero-section::after {
-    animation: homeEnterUp 850ms var(--home-ease) backwards;
+    animation: homeSheetEnter 650ms var(--home-ease) backwards;
   }
+
+  .home-hero-section::before { --home-sheet-offset: -1rem; }
+  .home-hero-section::after { --home-sheet-offset: 1rem; animation-delay: 75ms; }
 
   .home-hero-stagger-1 {
     animation: homeEnterUp 420ms var(--home-ease) backwards;
@@ -1072,6 +1075,11 @@
   .home-hero-actions:focus-within {
     animation: none;
   }
+}
+
+@keyframes homeSheetEnter {
+  from { opacity: 0; translate: var(--home-sheet-offset) 0; }
+  to { translate: 0 0; }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {

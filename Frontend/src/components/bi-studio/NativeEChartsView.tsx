@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { useTheme } from "@/hooks/useTheme";
-import { getChartPalette, heatmapPalette, readChartTheme } from "@/lib/chart-theme";
+import { chartSeriesColors, heatmapColors, readChartTheme } from "@/lib/chart-theme";
 
 interface EChartsStyleRecord {
   color?: string;
@@ -20,6 +20,7 @@ interface EChartsStyleRecord {
 
 interface EChartsAxisDraft {
   type?: string;
+  data?: string[];
   name?: string;
   axisLabel?: EChartsStyleRecord;
   nameTextStyle?: EChartsStyleRecord;
@@ -90,6 +91,8 @@ interface EChartsOptionDraft {
   aria?: { enabled: boolean };
   backgroundColor?: string;
   animation?: boolean;
+  animationDuration?: number;
+  animationDurationUpdate?: number;
   xAxis?: EChartsAxisDraft | EChartsAxisDraft[];
   yAxis?: EChartsAxisDraft | EChartsAxisDraft[];
   tooltip?: EChartsTooltipDraft;
@@ -109,24 +112,25 @@ interface EChartsOptionDraft {
 
 export interface ChartClickPayload {
   name?: string | number | boolean | null | undefined;
+  seriesType?: string;
+  value?: unknown;
 }
 
 interface NativeEChartsViewProps {
   option: echarts.EChartsCoreOption;
-  paletteId?: string;
   onChartClick?: (params: ChartClickPayload) => void;
   chartRef?: { current: echarts.ECharts | null };
   height?: string | number;
   className?: string;
 }
 
-function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, paletteId?: string): echarts.EChartsCoreOption {
+function sanitizeEChartsOption(opt: echarts.EChartsCoreOption): echarts.EChartsCoreOption {
   if (!(opt instanceof Object)) return opt;
   // SAFETY: EChartsCoreOption passed from backend explore responses is a JSON-serializable option object.
   const clone = structuredClone(opt) as EChartsOptionDraft;
 
   const colors = readChartTheme();
-  const palette = getChartPalette(paletteId);
+  const palette = [...chartSeriesColors];
   const colorMap = new Map(clone.color?.map((color, i) => [color, palette[i % palette.length]]));
   const seriesStyle = (style: EChartsStyleRecord): EChartsStyleRecord => ({
     ...style,
@@ -145,10 +149,12 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, paletteId?: strin
   clone.color = palette;
   clone.backgroundColor = "transparent";
   clone.animation = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  clone.animationDuration = 360;
+  clone.animationDurationUpdate = 220;
 
   if (clone.visualMap) {
     clone.visualMap.textStyle = { ...clone.visualMap.textStyle, color: colors.mutedText };
-    clone.visualMap.inRange = { ...clone.visualMap.inRange, color: heatmapPalette };
+    clone.visualMap.inRange = { ...clone.visualMap.inRange, color: [...heatmapColors] };
   }
 
   if (clone.radar) {
@@ -291,7 +297,6 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, paletteId?: strin
 
 export const NativeEChartsView: React.FC<NativeEChartsViewProps> = ({
   option,
-  paletteId,
   onChartClick,
   chartRef,
   height = "480px",
@@ -335,63 +340,60 @@ export const NativeEChartsView: React.FC<NativeEChartsViewProps> = ({
     const container = containerRef.current;
     if (!container) return () => {};
 
-    let instance = echarts.getInstanceByDom(container);
-    if (!instance) {
-      instance = echarts.init(container, undefined, { renderer: "canvas" });
-      chartInstanceRef.current = instance;
-    }
-    if (externalChartRef.current) externalChartRef.current.current = instance;
-
-    const clickHandler = (params: ChartClickPayload) => onChartClickRef.current?.(params);
-    instance.off("click");
-    instance.on("click", clickHandler);
-
-    const resizeChart = () => {
-      if (!instance || !containerRef.current) return;
-      const rect = containerRef.current.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) instance.resize({ width: rect.width, height: rect.height });
-      else instance.resize();
+    const cleanOption = sanitizeEChartsOption(option);
+    const xAxis = (cleanOption as EChartsOptionDraft).xAxis;
+    const categoryLabels = !Array.isArray(xAxis) ? xAxis?.data : undefined;
+    const clickHandler = (params: ChartClickPayload) => {
+      const heatmapIndex = params.seriesType === "heatmap" && Array.isArray(params.value)
+        ? params.value[0]
+        : undefined;
+      const name = typeof heatmapIndex === "number" ? categoryLabels?.[heatmapIndex] : params.name;
+      onChartClickRef.current?.({ name });
     };
 
-    let timer1: ReturnType<typeof setTimeout> | undefined;
-    let timer2: ReturnType<typeof setTimeout> | undefined;
+    let frame = 0;
+    let needsOption = true;
+    let lastSize = { width: 0, height: 0 };
+    const renderChart = () => {
+      frame = 0;
+      const { clientWidth: width, clientHeight: height } = container;
+      if (width <= 0 || height <= 0) return;
 
-    if (option && Object.keys(option).length > 0) {
-      const cleanOption = sanitizeEChartsOption(option, paletteId);
+      let instance = chartInstanceRef.current;
       try {
-        instance.clear();
-        instance.setOption(cleanOption, { notMerge: true, lazyUpdate: false });
-        resizeChart();
-        timer1 = setTimeout(resizeChart, 60);
-        timer2 = setTimeout(resizeChart, 250);
-      } catch (err) {
-        console.error("ECharts setOption error, recreating instance:", err);
-        try {
-          instance.dispose();
-          instance = echarts.init(container, undefined, { renderer: "canvas" });
+        if (!instance) {
+          instance = echarts.init(container, undefined, { renderer: "canvas", width, height });
           chartInstanceRef.current = instance;
           if (externalChartRef.current) externalChartRef.current.current = instance;
-          instance.on("click", clickHandler);
-          instance.setOption(cleanOption, { notMerge: true, lazyUpdate: false });
-          instance.resize();
-        } catch (recoverErr) {
-          console.error("Failed to recover ECharts instance:", recoverErr);
+          lastSize = { width, height };
         }
+        if (width !== lastSize.width || height !== lastSize.height) {
+          instance.resize({ width, height });
+          lastSize = { width, height };
+        }
+        if (needsOption) {
+          needsOption = false;
+          instance.on("click", clickHandler);
+          instance.setOption(cleanOption, { notMerge: true });
+        }
+      } catch (error) {
+        console.error("Could not render the BI chart.", error);
       }
-    }
+    };
 
-    const resizeObserver = new ResizeObserver(() => resizeChart());
+    const scheduleRender = () => {
+      if (!frame) frame = requestAnimationFrame(renderChart);
+    };
+    const resizeObserver = new ResizeObserver(scheduleRender);
     resizeObserver.observe(container);
-    window.addEventListener("resize", resizeChart);
+    scheduleRender();
 
     return () => {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
+      cancelAnimationFrame(frame);
       resizeObserver.disconnect();
-      window.removeEventListener("resize", resizeChart);
-      instance.off("click", clickHandler);
+      chartInstanceRef.current?.off("click", clickHandler);
     };
-  }, [option, effectiveDark, paletteId]);
+  }, [option, effectiveDark]);
 
   useEffect(() => {
     return () => {
@@ -405,5 +407,5 @@ export const NativeEChartsView: React.FC<NativeEChartsViewProps> = ({
     };
   }, []);
 
-  return <div ref={containerRef} style={{ width: "100%", height, minHeight: "420px" }} className={`w-full relative ${className}`} />;
+  return <div ref={containerRef} style={{ width: "100%", height }} className={`w-full relative ${className}`} />;
 };

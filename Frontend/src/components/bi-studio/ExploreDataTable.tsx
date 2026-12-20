@@ -1,12 +1,11 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Copy, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { COLOR_PALETTES } from "./constants";
+import { chartSeriesColors } from "@/lib/chart-theme";
 
 interface ExploreDataTableProps {
   dimension: string;
   secondaryDimension: string;
   metricLabel?: string;
-  colorPalette: string;
   tableSearch: string;
   onSearchChange: (val: string) => void;
   tableSortCol: string;
@@ -29,7 +28,6 @@ export function ExploreDataTable({
   dimension,
   secondaryDimension,
   metricLabel,
-  colorPalette,
   tableSearch,
   onSearchChange,
   tableSortCol,
@@ -47,7 +45,6 @@ export function ExploreDataTable({
   onFilterValueClick,
   onCopyRowJson,
 }: ExploreDataTableProps) {
-  const paletteColors = COLOR_PALETTES.find((p) => p.id === colorPalette)?.preview ?? COLOR_PALETTES[0].preview;
   const sortDirection = (column: string) => tableSortCol === column
     ? (tableSortDir === "asc" ? "ascending" : "descending")
     : undefined;
@@ -184,7 +181,7 @@ export function ExploreDataTable({
                             className="h-full rounded-full transition-all duration-300"
                             style={{
                               width: `${Math.min(100, Math.max(3, pctOfTotal))}%`,
-                              backgroundColor: paletteColors[0],
+                              backgroundColor: chartSeriesColors[0],
                             }}
                           />
                         </div>

@@ -1,9 +1,10 @@
 import { BarChart3, Calendar, Filter, Plus, TrendingUp } from "lucide-react";
 import { AnimatedDeleteButton, Button, ShimmerActionButton } from "@/components/ui/button";
+import { ChartTypeIcon } from "./ChartTypeIcon";
 import {
   AGGREGATIONS,
+  BREAKDOWN_CHARTS,
   CHART_TYPES,
-  COLOR_PALETTES,
   FILTER_OPERATORS,
   TIME_GRAINS,
   type FilterItem,
@@ -43,8 +44,6 @@ interface ExploreControlsSidebarProps {
   setRowLimit: (n: number) => void;
   sortOrder: string;
   setSortOrder: (s: string) => void;
-  colorPalette: string;
-  setColorPalette: (p: string) => void;
   onMobileViewChart: () => void;
 }
 
@@ -81,10 +80,10 @@ export function ExploreControlsSidebar({
   setRowLimit,
   sortOrder,
   setSortOrder,
-  colorPalette,
-  setColorPalette,
   onMobileViewChart,
 }: ExploreControlsSidebarProps) {
+  const selectedChart = CHART_TYPES.find(({ id }) => id === chartType);
+
   return (
     <div
       className={`lg:col-span-4 p-4 sm:p-5 border-b lg:border-b-0 lg:border-r border-border bg-secondary space-y-4 sm:space-y-5 ${
@@ -115,31 +114,30 @@ export function ExploreControlsSidebar({
       )}
 
       <div className="space-y-1.5">
-        <span className="text-[11px] font-sans font-semibold uppercase tracking-[0.15em] text-muted-foreground block">
-          Visualization Type
-        </span>
-        <div className="grid grid-cols-3 gap-1.5">
+        <p className="text-xs font-semibold">Chart type</p>
+        <div role="group" aria-label="Chart type" className="grid grid-cols-2 gap-1.5 min-[380px]:grid-cols-3">
           {CHART_TYPES.map((ct) => {
-            const Icon = ct.icon;
             const isActive = chartType === ct.id;
             return (
               <button
                 key={ct.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => setChartType(ct.id)}
-                className={`flex flex-col items-center justify-center p-2 rounded-xl border text-center transition font-sans cursor-pointer ${
+                className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-center transition-colors cursor-pointer ${
                   isActive
-                    ? "bg-primary border-primary text-primary-foreground font-semibold"
+                    ? "bg-accent border-brand text-accent-foreground font-semibold"
                     : "bg-card border-border text-foreground hover:bg-accent hover:text-foreground"
                 }`}
                 title={ct.desc}
               >
-                <Icon className="h-4 w-4 mb-1" />
-                <span className="text-[10px] font-medium leading-tight">{ct.label}</span>
+                <ChartTypeIcon type={ct.id} />
+                <span className="text-xs leading-tight">{ct.label}</span>
               </button>
             );
           })}
         </div>
+        {selectedChart && <p className="text-xs leading-relaxed text-muted-foreground">{selectedChart.desc}</p>}
       </div>
 
       <div className="space-y-1.5">
@@ -245,7 +243,6 @@ export function ExploreControlsSidebar({
             aria-label="Metric Column"
             value={metric}
             onChange={(e) => setMetric(e.target.value)}
-            disabled={aggregate === "COUNT" && !metric}
             className="bg-card border border-border text-foreground text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand/50 font-mono disabled:opacity-50 disabled:bg-muted"
           >
             <option value="">(Row Count)</option>
@@ -258,13 +255,13 @@ export function ExploreControlsSidebar({
         </div>
       </div>
 
-      <div className="space-y-1.5">
+      {BREAKDOWN_CHARTS.has(chartType) && <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <label htmlFor="secondary-dimension-select" className="text-[11px] font-sans font-semibold uppercase tracking-[0.15em] text-muted-foreground block">
             Secondary Breakdown
           </label>
           <span className="text-[10px] text-muted-foreground font-sans font-medium">
-            {chartType === "echarts_heatmap" ? "Required for Heatmap" : "Optional"}
+            {["echarts_heatmap", "echarts_stacked_area"].includes(chartType) ? "Required" : "Optional"}
           </span>
         </div>
         <select
@@ -273,7 +270,7 @@ export function ExploreControlsSidebar({
           value={secondaryDimension}
           onChange={(e) => setSecondaryDimension(e.target.value)}
           className={`w-full bg-card border text-foreground text-xs rounded-xl px-3 py-2 focus:outline-none font-mono ${
-            chartType === "echarts_heatmap" && !secondaryDimension
+            ["echarts_heatmap", "echarts_stacked_area"].includes(chartType) && !secondaryDimension
               ? "border-warning/40"
               : "border-border"
           }`}
@@ -287,7 +284,7 @@ export function ExploreControlsSidebar({
               </option>
             ))}
         </select>
-        {secondaryDimension && chartType === "echarts_bar" && (
+        {secondaryDimension && ["echarts_bar", "echarts_horizontal_bar"].includes(chartType) && (
           <div className="flex items-center justify-between pt-1.5 px-0.5">
             <span className="text-[11px] font-sans font-semibold uppercase tracking-[0.15em] text-muted-foreground">
               Bar Mode
@@ -296,6 +293,7 @@ export function ExploreControlsSidebar({
               <button
                 type="button"
                 onClick={() => setBarMode("grouped")}
+                aria-pressed={barMode === "grouped"}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-all cursor-pointer ${
                   barMode === "grouped"
                     ? "bg-primary text-primary-foreground font-bold"
@@ -307,6 +305,7 @@ export function ExploreControlsSidebar({
               <button
                 type="button"
                 onClick={() => setBarMode("stacked")}
+                aria-pressed={barMode === "stacked"}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-all cursor-pointer ${
                   barMode === "stacked"
                     ? "bg-primary text-primary-foreground font-bold"
@@ -318,7 +317,7 @@ export function ExploreControlsSidebar({
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       <div className="space-y-2 pt-2 border-t border-border">
         <div className="flex items-center justify-between">
@@ -430,33 +429,6 @@ export function ExploreControlsSidebar({
             <option value="desc">High to Low (Desc)</option>
             <option value="asc">Low to High (Asc)</option>
           </select>
-        </div>
-      </div>
-
-      <div className="space-y-1.5 pt-2 border-t border-border">
-        <span className="text-[11px] font-sans font-semibold uppercase tracking-[0.15em] text-muted-foreground block">
-          Color Palette
-        </span>
-        <div className="space-y-1">
-          {COLOR_PALETTES.map((pal) => (
-            <button
-              key={pal.id}
-              type="button"
-              onClick={() => setColorPalette(pal.id)}
-              className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs transition cursor-pointer ${
-                colorPalette === pal.id
-                  ? "bg-primary border-primary text-primary-foreground font-semibold"
-                  : "bg-card border-border text-foreground hover:bg-accent hover:text-foreground"
-              }`}
-            >
-              <span>{pal.label}</span>
-              <div className="flex items-center gap-1">
-                {pal.preview.map((c) => (
-                  <span key={c} className="h-2.5 w-2.5 rounded-full ring-1 ring-ring" style={{ backgroundColor: c }} />
-                ))}
-              </div>
-            </button>
-          ))}
         </div>
       </div>
 

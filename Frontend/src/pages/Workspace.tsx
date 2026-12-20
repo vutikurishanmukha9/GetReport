@@ -12,6 +12,7 @@ import { Loader2 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useToast } from "@/hooks/use-toast";
+import "@/styles/workspace.css";
 
 // Lazy-load heavy ReportGeneration component with deployment auto-recovery
 const ReportGeneration = lazyWithRetry(
@@ -33,12 +34,11 @@ function WorkspaceUploadSection({
   onAuditBatchStarted: (batch: AuditBatch) => void;
 }) {
   return (
-    <div className="site-container space-y-5 py-6 sm:space-y-6 sm:py-8">
-      <header className="workbench-heading mx-auto max-w-3xl border-b-0 px-2 pt-2 text-center sm:pt-4">
-        <p className="page-eyebrow mb-2">Dataset ingestion</p>
+    <div className="workspace-intake site-container">
+      <header className="workspace-intake-heading">
         <h1>Start a data audit</h1>
-        <p className="mx-auto mt-3 max-w-[54ch] text-balance text-sm leading-relaxed text-muted-foreground sm:text-base">
-          Inspect a dataset, audit several files separately, or preview a join before auditing the combined data.
+        <p>
+          Add one dataset, audit several separately, or preview a join before auditing the combined data.
         </p>
       </header>
       <FileUpload

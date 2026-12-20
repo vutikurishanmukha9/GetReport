@@ -143,7 +143,10 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
   const isTemporalDimension =
     Boolean(selectedColMeta?.is_temporal) || (Array.isArray(ex.temporalCols) && ex.temporalCols.includes(ex.dimension));
   const showChartCanvas = ex.viewMode === "chart" && ex.chartType !== "table";
-  const hasChartData = Boolean(ex.queryResult?.echarts_option) && (ex.queryResult?.records?.length ?? 0) > 0;
+  const chartOption = ex.queryResult?.echarts_option;
+  const chartMessage = ex.chartInputIssue || ex.queryError || (showChartCanvas && !chartOption?.series && chartOption?.title?.text) || "";
+  const hasChartData = Boolean(chartOption?.series?.length) && (ex.queryResult?.records?.length ?? 0) > 0;
+  const hasResult = Boolean(ex.queryResult && !ex.chartInputIssue && !ex.queryError);
   const activeRowsCount = ex.activeDatasetMeta?.rows;
 
   return (
@@ -209,7 +212,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             size="sm"
             variant="outline"
             onClick={() => void ex.executeQuery(undefined, true)}
-            disabled={!ex.selectedTaskId || ex.executing || ex.loadingSchema || ex.schemaError}
+            disabled={!ex.selectedTaskId || ex.executing || ex.loadingSchema || ex.schemaError || Boolean(ex.chartInputIssue)}
             aria-label="Refresh query"
             className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
           >
@@ -221,7 +224,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             size="sm"
             variant="outline"
             onClick={() => void ex.handleCopyChartImage()}
-            disabled={!ex.queryResult}
+            disabled={!hasResult || ex.executing || !hasChartData || !showChartCanvas || Boolean(chartMessage)}
             className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
             title="Copy chart image to clipboard"
           >
@@ -233,7 +236,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             size="sm"
             variant="outline"
             onClick={ex.handleExportChart}
-            disabled={!ex.queryResult}
+            disabled={!hasResult || ex.executing || !hasChartData || !showChartCanvas || Boolean(chartMessage)}
             className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
             title="Export chart as PNG"
           >
@@ -245,7 +248,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             size="sm"
             variant="outline"
             onClick={ex.handleExportCsv}
-            disabled={!ex.queryResult}
+            disabled={!hasResult || ex.executing || !ex.queryResult?.records?.length}
             className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
             title="Export grouped data to CSV"
           >
@@ -314,7 +317,11 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
           chartType={ex.chartType}
           setChartType={ex.setChartType}
           dimension={ex.dimension}
-          onChangeDimension={ex.setDimension}
+          onChangeDimension={(next) => {
+            ex.setDimension(next);
+            ex.setTimeGrain("");
+            if (next === ex.secondaryDimension) ex.setSecondaryDimension("");
+          }}
           schemaColumns={ex.schemaColumns}
           isTemporalDimension={isTemporalDimension}
           timeGrain={ex.timeGrain}
@@ -340,8 +347,6 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
           setRowLimit={ex.setRowLimit}
           sortOrder={ex.sortOrder}
           setSortOrder={ex.setSortOrder}
-          colorPalette={ex.colorPalette}
-          setColorPalette={ex.setColorPalette}
           onMobileViewChart={() => ex.setMobileTab("chart")}
         />
 
@@ -350,7 +355,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             ex.mobileTab === "chart" ? "flex" : "hidden lg:flex"
           }`}
         >
-          {ex.queryResult?.kpis && (
+          {hasResult && ex.queryResult?.kpis && (
             <ExploreTelemetryDeck
               queryResult={ex.queryResult}
               aggregate={ex.aggregate}
@@ -359,7 +364,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             />
           )}
 
-          {ex.queryResult?.smart_insights && ex.queryResult.smart_insights.length > 0 && (
+          {hasResult && ex.queryResult?.smart_insights && ex.queryResult.smart_insights.length > 0 && (
             <ExploreObservationsStrip insights={ex.queryResult.smart_insights} />
           )}
 
@@ -417,44 +422,42 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             </div>
 
             {ex.executing && (
-              <div className="absolute inset-0 bg-muted flex flex-col items-center justify-center z-20 gap-2 rounded-lg">
-                <Loader2 className="h-6 w-6 animate-spin text-foreground" />
+              <div role="status" className="absolute inset-0 bg-muted/90 flex flex-col items-center justify-center z-20 gap-2 rounded-lg">
+                <Loader2 className="h-6 w-6 motion-safe:animate-spin text-foreground" />
                 <span className="text-xs font-mono text-muted-foreground">Computing visual analytics...</span>
               </div>
             )}
 
-            {showChartCanvas && ex.queryResult?.echarts_option && (
-              <div className="flex-1 w-full min-h-[420px]">
-                <Suspense fallback={<p role="status" className="min-h-[420px] p-4 text-sm text-muted-foreground">Loading chart…</p>}>
+            {showChartCanvas && hasChartData && !chartMessage && (
+              <div className="flex-1 min-w-0 w-full">
+                <Suspense fallback={<p role="status" className="min-h-[320px] p-4 text-sm text-muted-foreground">Loading chart…</p>}>
                   <NativeEChartsView
-                    option={ex.queryResult.echarts_option}
-                    paletteId={ex.colorPalette}
+                    option={chartOption}
                     onChartClick={ex.handleChartClick}
                     chartRef={ex.nativeChartInstanceRef}
-                    height={ex.isFullscreen ? "72vh" : "480px"}
+                    height={ex.isFullscreen ? "min(72vh, 48rem)" : "clamp(19rem, 60vw, 29rem)"}
                   />
                 </Suspense>
               </div>
             )}
 
-            {showChartCanvas && !hasChartData && !ex.executing && (
-              <div className="flex-1 w-full min-h-[420px] flex flex-col items-center justify-center p-8 text-center border border-dashed border-border rounded-lg bg-muted">
+            {(chartMessage || (showChartCanvas && !hasChartData)) && !ex.executing && (
+              <div className="flex-1 w-full min-h-[280px] flex flex-col items-center justify-center p-6 text-center border border-dashed border-border rounded-lg bg-muted">
                 <div className="h-12 w-12 rounded-lg bg-secondary border border-border flex items-center justify-center text-muted-foreground mb-3">
                   <BarChart3 className="h-6 w-6 text-muted-foreground" />
                 </div>
-                <h3 className="text-sm font-semibold text-foreground">No Visual Data Available</h3>
+                <h3 className="text-sm font-semibold text-foreground">{chartMessage || "No chart data yet"}</h3>
                 <p className="text-xs text-muted-foreground max-w-sm mt-1">
-                  No data records matched the selected dimension and metric filters. Try adjusting your dimension, metric, or filters on the left panel.
+                  {!chartMessage && "Try adjusting the dimension, metric, or filters."}
                 </p>
               </div>
             )}
 
-            {(ex.viewMode === "data" || ex.chartType === "table") && ex.queryResult?.records && (
+            {(ex.viewMode === "data" || ex.chartType === "table") && hasResult && ex.queryResult?.records && (
               <ExploreDataTable
-                dimension={ex.dimension}
-                secondaryDimension={ex.secondaryDimension}
+                dimension={ex.queryResult.dimension}
+                secondaryDimension={ex.queryResult.secondary_dimension || ""}
                 metricLabel={ex.queryResult.metric_label}
-                colorPalette={ex.colorPalette}
                 tableSearch={ex.tableSearch}
                 onSearchChange={ex.setTableSearch}
                 tableSortCol={ex.tableSortCol}

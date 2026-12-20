@@ -1,0 +1,78 @@
+name: Browser smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit-flow:
+    name: Upload to PDF (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      POLARS_MAX_THREADS: "4"
+      VITE_API_URL: http://127.0.0.1:8000/api
+      VITE_API_KEY: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: Backend/requirements*.txt
+
+      - name: Install backend dependencies and report fonts
+        run: |
+          uv pip install --system -c Backend/requirements-ci-constraints.txt -r Backend/requirements.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Build frontend against the local API
+        working-directory: Frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Playwright and Chromium
+        working-directory: Frontend/e2e
+        run: |
+          npm install --ignore-scripts --no-package-lock
+          npm run install:chromium
+
+      - name: Run the audit smoke test
+        working-directory: Frontend/e2e
+        run: npm test
+
+      - name: Publish failure trace and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-smoke-failure
+          path: |
+            Frontend/e2e/playwright-report/
+            Frontend/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

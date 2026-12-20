@@ -285,6 +285,59 @@ def test_execute_explore_query_boxplot(mock_engine):
     assert len(option["series"][0]["data"][0]) == 5
 
 
+def test_step_line_limits_to_recent_periods_in_chronological_order(mock_engine, monkeypatch):
+    rows = pl.DataFrame({"day": [date(2026, 1, day) for day in (3, 1, 2)], "value_input": [2, 90, 7]})
+    monkeypatch.setattr(mock_engine, "resolve_dataset_df", lambda _: rows)
+    result = mock_engine.execute_explore_query(SupersetExploreQuery(
+        task_id="test", chart_type="echarts_step_line", dimension="day",
+        metric="value_input", aggregate="SUM", row_limit=2,
+    ))
+    option = result["echarts_option"]
+    assert option["xAxis"]["data"] == ["2026-01-02", "2026-01-03"]
+    assert option["series"][0]["data"] == [7, 2]
+    assert option["series"][0]["step"] == "end"
+    assert option["series"][0]["smooth"] is False
+
+
+def test_stacked_area_and_heatmap_preserve_missing_cells(mock_engine, monkeypatch):
+    rows = pl.DataFrame({"period": ["Jan", "Jan", "Feb"], "region": ["East", "West", "East"], "amount": [3, 5, 8]})
+    monkeypatch.setattr(mock_engine, "resolve_dataset_df", lambda _: rows)
+    query = SupersetExploreQuery(
+        task_id="test", chart_type="echarts_stacked_area", dimension="period",
+        secondary_dimension="region", metric="amount", aggregate="SUM",
+    )
+    series = mock_engine.execute_explore_query(query)["echarts_option"]["series"]
+    assert all(item["stack"] == "total" and item["areaStyle"] for item in series)
+    west = next(item for item in series if item["name"] == "West")
+    assert west["data"] == [None, 5]
+
+    heatmap = mock_engine.execute_explore_query(query.model_copy(update={"chart_type": "echarts_heatmap"}))
+    assert len(heatmap["echarts_option"]["series"][0]["data"]) == 3
+
+
+def test_dot_plot_keeps_category_names_with_metric_values(mock_engine):
+    result = mock_engine.execute_explore_query(SupersetExploreQuery(
+        task_id="test", chart_type="echarts_dot_plot", dimension="category",
+        metric="revenue", aggregate="SUM",
+    ))
+    option = result["echarts_option"]
+    assert option["yAxis"]["type"] == "category"
+    assert option["series"][0]["type"] == "scatter"
+    assert {point["name"]: point["value"][0] for point in option["series"][0]["data"]} == {
+        row["category"]: row["value"] for row in result["records"]
+    }
+
+
+def test_boxplot_uses_interpolated_quartiles_and_finite_values(mock_engine, monkeypatch):
+    rows = pl.DataFrame({"group": ["A"] * 6, "metric": [1., 2., 3., 4., float("inf"), None]})
+    monkeypatch.setattr(mock_engine, "resolve_dataset_df", lambda _: rows)
+    result = mock_engine.execute_explore_query(SupersetExploreQuery(
+        task_id="test", chart_type="echarts_boxplot", dimension="group", metric="metric",
+    ))
+    assert result["echarts_option"]["series"][0]["data"] == [[1., 1.75, 2.5, 3.25, 4.]]
+    assert result["records"][0]["count"] == 4
+
+
 def test_execute_explore_query_datazoom_trigger(mock_engine):
     # Query with >15 categories or temporal bucketing triggers dataZoom
     query = SupersetExploreQuery(

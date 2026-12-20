@@ -213,6 +213,22 @@ describe("frontend bridge regressions", () => {
     expect(screen.getByText("workforce_compensation_attrition.csv")).toBeInTheDocument();
   });
 
+  it("shows drag feedback and stages dropped files before upload", () => {
+    const upload = vi.spyOn(api, "uploadFile").mockRejectedValue(new Error("Unexpected upload"));
+    const { container } = render(<MemoryRouter><FileUpload onFileUploaded={vi.fn()} /></MemoryRouter>);
+    const dropzone = container.querySelector(".workspace-dropzone")!;
+    const files = [new File(["id\n1\n"], "dragged-orders.csv")];
+
+    fireEvent.dragOver(dropzone, { dataTransfer: { files } });
+    expect(dropzone).toHaveAttribute("data-dragging", "true");
+    expect(screen.getByRole("heading", { name: "Drop datasets here" })).toBeInTheDocument();
+
+    fireEvent.drop(dropzone, { dataTransfer: { files } });
+    expect(dropzone).toHaveAttribute("data-dragging", "false");
+    expect(screen.getByText("dragged-orders.csv")).toBeInTheDocument();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
   it("defaults multiple files to separate audits and opens the resulting batch", async () => {
     const batch = {
       batch_id: "batch_0123456789ab",
@@ -530,7 +546,7 @@ describe("frontend bridge regressions", () => {
     expect(screen.getByText(/completed the data audit and created the full pdf report/i)).toBeInTheDocument();
   });
 
-  it("SupersetExploreStudio Refresh button forces a fresh executeQuery request", async () => {
+  it("refreshes the BI query with the default chart palette", async () => {
     vi.spyOn(api, "getSupersetSchema").mockResolvedValue({
       task_id: "t-bi",
       total_rows: 10,
@@ -605,6 +621,18 @@ describe("frontend bridge regressions", () => {
     await waitFor(() => {
       expect(querySpy).toHaveBeenCalledTimes(2);
     });
+
+    expect(screen.queryByText(/^(color palette|chart colors)$/i)).not.toBeInTheDocument();
+    expect(querySpy.mock.lastCall?.[0]).toMatchObject({ color_palette: "supersetColors" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Step line" }));
+    await waitFor(() => expect(querySpy.mock.lastCall?.[0]).toMatchObject({ chart_type: "echarts_step_line" }));
+    expect(screen.getByRole("button", { name: "Step line" })).toHaveAttribute("aria-pressed", "true");
+
+    const previousRequests = querySpy.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Heatmap" }));
+    expect(screen.getByText("Choose a secondary breakdown for the heatmap.")).toBeInTheDocument();
+    expect(querySpy).toHaveBeenCalledTimes(previousRequests);
   });
 
   it("useTaskStatus resets progress/state on disconnect and falls back to WebSocket on SSE error", async () => {

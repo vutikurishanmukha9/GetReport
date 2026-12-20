@@ -95,7 +95,7 @@ class SupersetExploreQuery(BaseModel):
     task_id: str = Field(..., description="GetReport task ID identifying the uploaded dataset")
     chart_type: str = Field(
         "echarts_bar",
-        description="echarts_bar, echarts_horizontal_bar, echarts_line, echarts_area, echarts_pie, echarts_scatter, echarts_heatmap, echarts_boxplot, echarts_treemap, echarts_funnel, echarts_radar, echarts_combo, table"
+        description="echarts_bar, echarts_horizontal_bar, echarts_dot_plot, echarts_line, echarts_step_line, echarts_area, echarts_stacked_area, echarts_pie, echarts_scatter, echarts_heatmap, echarts_boxplot, echarts_treemap, echarts_funnel, echarts_radar, echarts_combo, table"
     )
     dimension: str = Field(..., description="Primary categorical/date dimension for X-axis / GroupBy")
     secondary_dimension: Optional[str] = Field(None, description="Optional secondary dimension for stacked series or breakdown")
@@ -748,7 +748,7 @@ class SupersetEngine:
                 })
 
         # 4. Temporal Velocity (Interval-over-Interval % Change)
-        if (time_grain or chart_type in ("echarts_line", "echarts_area")) and len(records) >= 2:
+        if time_grain and len(records) >= 2:
             try:
                 raw_prev = records[-2].get("value")
                 raw_curr = records[-1].get("value")
@@ -802,6 +802,11 @@ class SupersetEngine:
 
         if query.dimension not in df.columns:
             raise ValueError(f"Dimension column '{query.dimension}' does not exist in dataset.")
+
+        time_ordered = query.chart_type in (
+            "echarts_line", "line", "echarts_step_line", "echarts_area", "area",
+            "echarts_stacked_area", "echarts_combo", "combo",
+        ) and (bool(query.time_grain) or df[query.dimension].dtype.is_temporal())
 
         # 1. Apply ad-hoc user filters
         df = self._apply_filters(df, query.filters)
@@ -874,41 +879,37 @@ class SupersetEngine:
 
         # 4. Grouping columns
         group_cols = [query.dimension]
-        has_secondary = bool(query.secondary_dimension and query.secondary_dimension in df.columns)
-        if has_secondary and query.secondary_dimension != query.dimension:
-            group_cols.append(query.secondary_dimension)
+        secondary_dimension = query.secondary_dimension
+        if (
+            secondary_dimension == query.dimension
+            or secondary_dimension not in df.columns
+            or query.chart_type in ("echarts_combo", "combo", "echarts_boxplot", "boxplot")
+        ):
+            secondary_dimension = None
+        if secondary_dimension:
+            group_cols.append(secondary_dimension)
 
         # 5. Execute Polars Aggregation
         filtered = df.filter(pl.col(query.dimension).is_not_null())
-        if has_secondary:
-            filtered = filtered.filter(pl.col(query.secondary_dimension).is_not_null())
+        if secondary_dimension:
+            filtered = filtered.filter(pl.col(secondary_dimension).is_not_null())
 
         # For boxplots, calculate 5-number summary directly per group
-        if query.chart_type in ("echarts_boxplot", "boxplot") and metric_col != "records" and metric_col in df.columns:
-            box_groups = filtered.group_by(query.dimension).all()
-            box_records = []
-            for row in box_groups.iter_rows(named=True):
-                dim_val = str(row[query.dimension])
-                vals = [float(v) for v in row[metric_col] if v is not None and not (isinstance(v, float) and math.isnan(v))]
-                if vals:
-                    vals.sort()
-                    n = len(vals)
-                    q1 = vals[int(n * 0.25)]
-                    med = vals[int(n * 0.50)]
-                    q3 = vals[int(n * 0.75)]
-                    box_records.append({
-                        query.dimension: dim_val,
-                        "min": vals[0],
-                        "q1": q1,
-                        "median": med,
-                        "q3": q3,
-                        "max": vals[-1],
-                        "value": med,
-                        "count": n
-                    })
-            sorted_box = sorted(box_records, key=lambda x: x["value"], reverse=(query.sort_order.lower() == "desc"))[:query.row_limit]
-            cleaned_records = sorted_box
-            grouped_len = len(box_records)
+        if query.chart_type in ("echarts_boxplot", "boxplot"):
+            if metric_col not in df.columns or not df[metric_col].dtype.is_numeric():
+                raise ValueError("Box plots require a numeric metric.")
+            metric_expr = pl.col(metric_col)
+            grouped = filtered.filter(metric_expr.is_finite()).group_by(query.dimension).agg(
+                metric_expr.min().alias("min"),
+                metric_expr.quantile(0.25, interpolation="linear").alias("q1"),
+                metric_expr.median().alias("median"),
+                metric_expr.quantile(0.75, interpolation="linear").alias("q3"),
+                metric_expr.max().alias("max"),
+                metric_expr.median().alias("value"),
+                pl.len().alias("count"),
+            )
+            sorted_df = grouped.sort("median", descending=query.sort_order.lower() == "desc").head(query.row_limit)
+            metric_label = f"MEDIAN({metric_col})"
         else:
             agg_exprs = [val_expr, pl.len().alias("count")]
             if sec_val_expr is not None:
@@ -916,33 +917,37 @@ class SupersetEngine:
 
             descending = query.sort_order.lower() == "desc"
 
-            if has_secondary:
+            def limit_primary(frame: pl.DataFrame) -> pl.DataFrame:
+                if time_ordered:
+                    return frame.sort(query.dimension, descending=True).head(query.row_limit).sort(query.dimension)
+                return frame.sort("value", descending=descending).head(query.row_limit)
+
+            if secondary_dimension:
                 # Two-level balanced top aggregation:
                 # 1. Select top primary dimension categories (up to row_limit)
-                primary_agg = filtered.group_by(query.dimension).agg(val_expr).sort("value", descending=descending).head(query.row_limit)
+                primary_agg = limit_primary(filtered.group_by(query.dimension).agg(val_expr))
                 top_primary = primary_agg[query.dimension].to_list()
 
                 # 2. Select top secondary breakdown categories (bounded to top 15) to maintain balanced multi-series comparison
                 sec_limit = min(query.row_limit, 15)
-                sec_agg = filtered.group_by(query.secondary_dimension).agg(val_expr).sort("value", descending=descending).head(sec_limit)
-                top_sec = sec_agg[query.secondary_dimension].to_list()
+                sec_agg = filtered.group_by(secondary_dimension).agg(val_expr).sort("value", descending=descending).head(sec_limit)
+                top_sec = sec_agg[secondary_dimension].to_list()
 
                 # 3. Filter to the balanced intersection so all primary categories are compared across the exact same secondary series
                 balanced_filtered = filtered.filter(
-                    pl.col(query.dimension).is_in(top_primary) & pl.col(query.secondary_dimension).is_in(top_sec)
+                    pl.col(query.dimension).is_in(top_primary) & pl.col(secondary_dimension).is_in(top_sec)
                 )
                 grouped = balanced_filtered.group_by(group_cols).agg(agg_exprs)
                 sorted_df = grouped.sort([query.dimension, "value"], descending=[False, descending])
             else:
                 grouped = filtered.group_by(group_cols).agg(agg_exprs)
-                sorted_df = grouped.sort("value", descending=descending).head(query.row_limit)
+                sorted_df = limit_primary(grouped)
 
-            raw_records = sorted_df.to_dicts()
-            cleaned_records = []
-            for r in raw_records:
-                cleaned_row = {k: _sanitize_for_json(v) for k, v in r.items()}
-                cleaned_records.append(cleaned_row)
-            grouped_len = len(grouped)
+        cleaned_records = [
+            {key: _sanitize_for_json(value) for key, value in record.items()}
+            for record in sorted_df.iter_rows(named=True)
+        ]
+        grouped_len = len(grouped)
 
         # 6. Calculate high-level KPIs for BigNumber card
         total_rows = len(df)
@@ -950,11 +955,12 @@ class SupersetEngine:
             m_col = df[metric_col]
             if m_col.dtype.is_numeric():
                 # Filter out nulls, non-finite values, sentinels, and extreme overflow numbers
+                numeric = m_col.cast(pl.Float64)
                 clean_m = m_col.filter(
-                    m_col.is_not_null() &
-                    m_col.is_finite() &
-                    ~m_col.is_in([-999.0, -9999.0, 9999.0, 99999.0]) &
-                    (m_col.abs() < 1e15)
+                    numeric.is_not_null() &
+                    numeric.is_finite() &
+                    ~numeric.is_in([-999.0, -9999.0, 9999.0, 99999.0]) &
+                    (numeric.abs() < 1e15)
                 )
                 if len(clean_m) > 0:
                     kpis = {
@@ -1010,7 +1016,7 @@ class SupersetEngine:
             dimension=query.dimension,
             metric_label=metric_label,
             chart_type=query.chart_type,
-            time_grain=query.time_grain
+            time_grain=(query.time_grain or "raw") if time_ordered and not secondary_dimension else None,
         )
 
         # 8. Build ECharts options payload
@@ -1018,11 +1024,12 @@ class SupersetEngine:
             chart_type=query.chart_type,
             records=cleaned_records,
             dimension=query.dimension,
-            secondary_dimension=query.secondary_dimension if has_secondary else None,
+            secondary_dimension=secondary_dimension,
             metric_label=metric_label,
             secondary_metric_label=sec_metric_label,
             palette=palette,
-            has_time_grain=bool(query.time_grain),
+            has_time_grain=time_ordered or bool(query.time_grain),
+            aggregate=query.aggregate if query.metric else "COUNT",
             y_axis_scale=query.y_axis_scale or "linear",
             bar_mode=getattr(query, "bar_mode", "grouped") or "grouped",
         )
@@ -1031,7 +1038,7 @@ class SupersetEngine:
             "task_id": query.task_id,
             "chart_type": query.chart_type,
             "dimension": query.dimension,
-            "secondary_dimension": query.secondary_dimension if has_secondary else None,
+            "secondary_dimension": secondary_dimension,
             "metric": query.metric,
             "aggregate": query.aggregate,
             "secondary_metric": query.secondary_metric if has_secondary_metric else None,
@@ -1062,6 +1069,7 @@ class SupersetEngine:
         has_time_grain: bool = False,
         y_axis_scale: str = "linear",
         bar_mode: str = "grouped",
+        aggregate: str = "COUNT",
     ) -> Dict[str, Any]:
         """
         Builds Superset-standard ECharts option dictionary for direct rendering.
@@ -1070,8 +1078,22 @@ class SupersetEngine:
         if not palette:
             palette = SUPERSET_COLOR_PALETTES["supersetColors"]
 
+        message = None
         if not records:
-            return {"title": {"text": "No data available", "left": "center", "top": "middle", "textStyle": {"color": "#94a3b8"}}}
+            message = "No data available"
+        elif chart_type in ("echarts_heatmap", "heatmap", "echarts_stacked_area") and not secondary_dimension:
+            message = "Choose a secondary breakdown."
+        elif chart_type == "echarts_stacked_area" and aggregate.upper().strip() not in ("COUNT", "SUM"):
+            message = "Stacked area requires a count or sum."
+        elif chart_type in ("echarts_combo", "combo") and not secondary_metric_label:
+            message = "Choose a secondary metric."
+        elif chart_type in ("echarts_pie", "pie", "echarts_funnel", "funnel", "echarts_treemap", "treemap"):
+            values = [r["value"] for r in records if r.get("value") is not None]
+            if any(value < 0 for value in values) or not any(value > 0 for value in values):
+                message = "Choose a metric with nonnegative values and a positive total."
+
+        if message:
+            return {"title": {"text": message, "left": "center", "top": "middle"}}
 
         # ── 1. Pie / Donut Chart ──────────────────────────────────────────
         if chart_type in ("echarts_pie", "pie"):
@@ -1253,19 +1275,18 @@ class SupersetEngine:
         elif chart_type in ("echarts_heatmap", "heatmap") and secondary_dimension:
             x_cats = list(dict.fromkeys(str(r[dimension]) for r in records))
             y_cats = list(dict.fromkeys(str(r.get(secondary_dimension, "N/A")) for r in records))
-            lookup = {(str(r[dimension]), str(r.get(secondary_dimension, "N/A"))): r.get("value", 0) for r in records}
-
-            matrix_data = []
-            vals = []
-            for xi, xc in enumerate(x_cats):
-                for yi, yc in enumerate(y_cats):
-                    val = lookup.get((xc, yc), 0)
-                    matrix_data.append([xi, yi, val])
-                    if val is not None:
-                        vals.append(val)
+            x_indices = {name: index for index, name in enumerate(x_cats)}
+            y_indices = {name: index for index, name in enumerate(y_cats)}
+            matrix_data = [
+                [x_indices[str(row[dimension])], y_indices[str(row[secondary_dimension])], row["value"]]
+                for row in records if row.get("value") is not None
+            ]
+            vals = [point[2] for point in matrix_data]
 
             min_v = min(vals) if vals else 0
             max_v = max(vals) if vals else 100
+            if min_v == max_v:
+                max_v = min_v + max(1, abs(min_v) * 0.01)
 
             return {
                 "backgroundColor": "transparent",
@@ -1274,7 +1295,6 @@ class SupersetEngine:
                     "backgroundColor": "#181f30",
                     "borderColor": "#334155",
                     "textStyle": {"color": "#f8fafc", "fontSize": 12},
-                    "formatter": "{c}",
                 },
                 "grid": {"height": "65%", "top": "10%", "left": "10%", "right": "5%"},
                 "xAxis": {
@@ -1306,7 +1326,9 @@ class SupersetEngine:
                         "name": metric_label,
                         "type": "heatmap",
                         "data": matrix_data,
-                        "label": {"show": len(matrix_data) < 100, "color": "#f8fafc", "fontSize": 10},
+                        "dimensions": [dimension, secondary_dimension, metric_label],
+                        "encode": {"x": 0, "y": 1, "tooltip": [0, 1, 2]},
+                        "label": {"show": len(matrix_data) < 100, "formatter": "{@[2]}", "color": "#f8fafc", "fontSize": 10},
                         "emphasis": {
                             "itemStyle": {"shadowBlur": 10, "shadowColor": "rgba(0, 0, 0, 0.5)"}
                         },
@@ -1360,7 +1382,11 @@ class SupersetEngine:
 
         # ── 7. Scatter / Correlation Chart ────────────────────────────────
         elif chart_type in ("echarts_scatter", "scatter"):
-            scatter_data = [[r[dimension], r.get("value", 0)] for r in records]
+            scatter_data = [
+                {"name": str(row[dimension]), "value": [row[dimension], row["value"]]}
+                for row in records if row.get("value") is not None
+            ]
+            is_categorical = any(isinstance(point["value"][0], str) for point in scatter_data)
             return {
                 "backgroundColor": "transparent",
                 "color": palette,
@@ -1369,11 +1395,11 @@ class SupersetEngine:
                     "backgroundColor": "#181f30",
                     "borderColor": "#334155",
                     "textStyle": {"color": "#f8fafc", "fontSize": 12},
-                    "formatter": f"{dimension}: <b>{{@[0]}}</b><br/>{metric_label}: <b>{{@[1]}}</b>",
                 },
                 "grid": {"left": "5%", "right": "5%", "bottom": "15%", "top": "10%", "containLabel": True},
                 "xAxis": {
-                    "type": "category" if any(not isinstance(r[0], (int, float)) for r in scatter_data) else "value",
+                    "type": "category" if is_categorical else "value",
+                    **({"data": list(dict.fromkeys(point["name"] for point in scatter_data))} if is_categorical else {}),
                     "name": dimension,
                     "axisLabel": {"color": "#94a3b8", "fontSize": 11},
                     "axisLine": {"lineStyle": {"color": "#334155"}},
@@ -1388,7 +1414,9 @@ class SupersetEngine:
                     {
                         "name": metric_label,
                         "type": "scatter",
-                        "symbolSize": 12,
+                        "symbolSize": 7 if len(scatter_data) > 50 else 10,
+                        "dimensions": [dimension, metric_label],
+                        "encode": {"x": 0, "y": 1, "tooltip": [0, 1]},
                         "data": scatter_data,
                         "itemStyle": {"color": palette[0], "shadowBlur": 6, "shadowColor": palette[0]},
                     }
@@ -1468,7 +1496,7 @@ class SupersetEngine:
                         "type": "line",
                         "yAxisIndex": 1,
                         "data": s_data,
-                        "smooth": True,
+                        "smooth": False,
                         "itemStyle": {"color": palette[1] if len(palette) > 1 else "#fbbf24"},
                         "lineStyle": {"width": 2.5},
                         "symbol": "circle",
@@ -1482,10 +1510,11 @@ class SupersetEngine:
             }
 
         # ── 9. Horizontal Bar Chart (Ranking & Clean Category Labels) ─────
-        if chart_type in ("echarts_horizontal_bar", "horizontal_bar"):
+        if chart_type in ("echarts_horizontal_bar", "horizontal_bar", "echarts_dot_plot"):
             categories = list(dict.fromkeys(str(r[dimension]) for r in records))
             rev_categories = list(reversed(categories))
             needs_data_zoom = len(categories) > 15
+            is_dot_plot = chart_type == "echarts_dot_plot"
             is_stacked = str(bar_mode).lower() == "stacked"
 
             if secondary_dimension:
@@ -1493,7 +1522,7 @@ class SupersetEngine:
                 lookup = {(str(r[dimension]), str(r.get(secondary_dimension, "N/A"))): r.get("value", 0) for r in records}
                 h_series = []
                 for idx, sec in enumerate(sec_values):
-                    s_data = [lookup.get((cat, sec), 0) for cat in rev_categories]
+                    s_data = [lookup.get((cat, sec), None if is_dot_plot else 0) for cat in rev_categories]
                     s_item = {
                         "name": sec,
                         "type": "bar",
@@ -1538,12 +1567,23 @@ class SupersetEngine:
                 ]
                 h_legend = {"show": False}
 
+            if is_dot_plot:
+                for series in h_series:
+                    series["type"] = "scatter"
+                    series["symbolSize"] = 9
+                    series["data"] = [
+                        {"name": name, "value": [value, name]}
+                        for name, value in zip(rev_categories, series["data"]) if value is not None
+                    ]
+                    series.pop("stack", None)
+                    series.pop("barMaxWidth", None)
+
             return {
                 "backgroundColor": "transparent",
                 "color": palette,
                 "tooltip": {
-                    "trigger": "axis",
-                    "axisPointer": {"type": "shadow"},
+                    "trigger": "item" if is_dot_plot else "axis",
+                    "axisPointer": {"type": "line" if is_dot_plot else "shadow"},
                     "backgroundColor": "#181f30",
                     "borderColor": "#334155",
                     "textStyle": {"color": "#f8fafc", "fontSize": 12},
@@ -1574,6 +1614,8 @@ class SupersetEngine:
                         "type": "slider",
                         "yAxisIndex": 0,
                         "show": needs_data_zoom,
+                        "startValue": max(0, len(categories) - 15),
+                        "endValue": len(categories) - 1,
                         "right": "1%",
                         "width": 18,
                         "borderColor": "#334155",
@@ -1581,15 +1623,24 @@ class SupersetEngine:
                         "handleStyle": {"color": "#38bdf8", "borderColor": "#0284c7"},
                         "textStyle": {"color": "#94a3b8", "fontSize": 10},
                     },
-                    {"type": "inside", "yAxisIndex": 0}
+                    {"type": "inside", "yAxisIndex": 0, "zoomOnMouseWheel": "ctrl", "moveOnMouseWheel": False}
                 ] if needs_data_zoom else []
             }
 
         # ── 10. Categorical Bar, Column, Line, and Area Charts ────────────
         categories = list(dict.fromkeys(str(r[dimension]) for r in records))
         needs_data_zoom = len(categories) > 15 or has_time_grain
-        chart_kind = "line" if chart_type in ("echarts_line", "line", "echarts_area", "area") else "bar"
+        is_area = chart_type in ("echarts_area", "area", "echarts_stacked_area")
+        is_step = chart_type == "echarts_step_line"
+        chart_kind = "line" if is_area or is_step or chart_type in ("echarts_line", "line") else "bar"
         is_stacked = str(bar_mode).lower() == "stacked"
+
+        def apply_line_styles(series: Dict[str, Any]) -> None:
+            series.update(smooth=False, connectNulls=False, showSymbol=len(categories) <= 18, symbolSize=5)
+            if is_step:
+                series["step"] = "end"
+            if is_area:
+                series["areaStyle"] = {"opacity": 0.34 if chart_type == "echarts_stacked_area" else 0.20}
 
         if secondary_dimension:
             # Multi-series grouped or stacked bar / line / area
@@ -1597,7 +1648,7 @@ class SupersetEngine:
             lookup = {(str(r[dimension]), str(r.get(secondary_dimension, "N/A"))): r.get("value", 0) for r in records}
             series_list = []
             for idx, sec in enumerate(sec_values):
-                s_data = [lookup.get((cat, sec), 0) for cat in categories]
+                s_data = [lookup.get((cat, sec), 0 if chart_kind == "bar" else None) for cat in categories]
                 s_item: Dict[str, Any] = {
                     "name": sec,
                     "type": chart_kind,
@@ -1607,17 +1658,14 @@ class SupersetEngine:
                         "borderRadius": [2, 2, 0, 0] if chart_kind == "bar" else 0,
                     },
                 }
-                if is_stacked and chart_kind == "bar":
+                if (is_stacked and chart_kind == "bar") or chart_type == "echarts_stacked_area":
                     s_item["stack"] = "total"
                 elif chart_kind == "bar":
                     s_item["barMaxWidth"] = 28
                     s_item["barGap"] = "10%"
 
-                if chart_type in ("echarts_area", "area"):
-                    s_item["areaStyle"] = {"opacity": 0.25}
-                    s_item["smooth"] = True
-                elif chart_kind == "line":
-                    s_item["smooth"] = True
+                if chart_kind == "line":
+                    apply_line_styles(s_item)
 
                 series_list.append(s_item)
 
@@ -1638,7 +1686,6 @@ class SupersetEngine:
             }
         else:
             s_data = [r.get("value", 0) for r in records]
-            chart_kind = "line" if chart_type in ("echarts_line", "line", "echarts_area", "area") else "bar"
             series_item: Dict[str, Any] = {
                 "name": metric_label,
                 "type": chart_kind,
@@ -1648,11 +1695,8 @@ class SupersetEngine:
                     "borderRadius": [4, 4, 0, 0] if chart_kind == "bar" else 0,
                 },
             }
-            if chart_type in ("echarts_area", "area"):
-                series_item["areaStyle"] = {"opacity": 0.25, "color": palette[0]}
-                series_item["smooth"] = True
-            elif chart_kind == "line":
-                series_item["smooth"] = True
+            if chart_kind == "line":
+                apply_line_styles(series_item)
 
             series_list = [series_item]
             legend = {"show": False}
@@ -1662,7 +1706,7 @@ class SupersetEngine:
             "color": palette,
             "tooltip": {
                 "trigger": "axis",
-                "axisPointer": {"type": "shadow" if chart_type == "echarts_bar" else "line"},
+                "axisPointer": {"type": "shadow" if chart_kind == "bar" else "line"},
                 "backgroundColor": "#181f30",
                 "borderColor": "#334155",
                 "textStyle": {"color": "#f8fafc", "fontSize": 12},
@@ -1702,12 +1746,14 @@ class SupersetEngine:
                     "show": True,
                     "bottom": "1%",
                     "height": 18,
+                    "startValue": max(0, len(categories) - 20) if has_time_grain else 0,
+                    "endValue": len(categories) - 1 if has_time_grain else min(19, len(categories) - 1),
                     "borderColor": "#334155",
                     "fillerColor": "rgba(56, 189, 248, 0.15)",
                     "handleStyle": {"color": "#38bdf8", "borderColor": "#0284c7"},
                     "textStyle": {"color": "#94a3b8", "fontSize": 10},
                 },
-                {"type": "inside"}
+                {"type": "inside", "zoomOnMouseWheel": "ctrl", "moveOnMouseWheel": False}
             ]
 
         return echarts_dict

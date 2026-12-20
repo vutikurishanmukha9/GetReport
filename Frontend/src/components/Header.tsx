@@ -26,6 +26,16 @@ const appLinks = [
   { to: "/documentation", label: "Docs" },
 ];
 
+const contactLink = { to: "/contact", label: "Contact" };
+const publicMenuGroups = [
+  { label: "Product", links: [...productLinks, contactLink] },
+  { label: "Application", links: appLinks.filter(({ to }) => to !== "/documentation") },
+];
+const workspaceMenuGroups = [
+  { label: "Application", links: appLinks },
+  { label: "Product", links: [...productLinks.filter(({ to }) => to !== "/documentation"), contactLink] },
+];
+
 interface HeaderProps {
   onReset?: () => void;
   showReset?: boolean;
@@ -60,12 +70,13 @@ export function Header({ onReset, showReset = false, variant = "default" }: Head
   }, [inApp]);
 
   const desktopLinks = inApp ? appLinks : productLinks;
+  const mobileGroups = inApp ? workspaceMenuGroups : publicMenuGroups;
 
   return (
     <>
       {!inApp && <div ref={sentinelRef} className="site-header-sentinel" aria-hidden="true" />}
       <header
-        className={`site-header ${inApp ? "site-header--static" : "site-header--marketing"}${!inApp && isStuck ? " is-stuck" : ""}`}
+        className={`site-header site-header--floating${inApp ? " site-header--static" : isStuck ? " is-stuck" : ""}`}
       >
         <a className="skip-link" href="#main-content">
           Skip to content
@@ -132,7 +143,7 @@ export function Header({ onReset, showReset = false, variant = "default" }: Head
                 <SheetContent
                   side="right"
                   id="site-mobile-nav"
-                  className={`site-mobile-sheet ${inApp ? "" : "site-mobile-sheet--marketing "}${variant === "home" ? "home-page " : ""}w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-none border-l border-[var(--nav-border)] bg-[var(--nav-surface)] p-6 text-[var(--nav-text)]`}
+                  className={`site-mobile-sheet ${variant === "home" ? "home-page " : ""}w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-none border-l border-[var(--nav-border)] bg-[var(--nav-surface)] p-6 text-[var(--nav-text)]`}
                 >
                   <SheetTitle className="text-base font-semibold text-[var(--nav-text)]">
                     Navigation
@@ -141,55 +152,38 @@ export function Header({ onReset, showReset = false, variant = "default" }: Head
                     GetReport product pages and workspace tools
                   </SheetDescription>
 
-                  <div className="mt-5">
-                    <Link
-                      to="/workspace"
-                      onClick={() => setOpen(false)}
-                      className="site-nav-btn-primary w-full"
-                    >
-                      <span>Start Analyzing</span>
-                      <MaterialIcon name="arrowForward" />
-                    </Link>
-                  </div>
-
-                  <nav aria-label="Mobile navigation" className="mt-4">
-                    <p className="site-mobile-nav-label">Product</p>
-                    <div className="site-mobile-nav-group">
-                      {productLinks.map(({ to, label }) => (
-                        <NavLink
-                          key={to}
-                          to={to}
-                          end
-                          onClick={() => setOpen(false)}
-                          className="site-mobile-nav-link"
-                        >
-                          {label}
-                        </NavLink>
-                      ))}
-                      <NavLink
-                        to="/contact"
-                        end
+                  {pathname !== "/workspace" && (
+                    <div className="mt-5">
+                      <Link
+                        to="/workspace"
                         onClick={() => setOpen(false)}
-                        className="site-mobile-nav-link"
+                        className="site-nav-btn-primary w-full"
                       >
-                        Contact
-                      </NavLink>
+                        <span>Start Analyzing</span>
+                        <MaterialIcon name="arrowForward" />
+                      </Link>
                     </div>
+                  )}
 
-                    <p className="site-mobile-nav-label">Application</p>
-                    <div className="site-mobile-nav-group">
-                      {appLinks.slice(0, 3).map(({ to, label }) => (
-                        <NavLink
-                          key={to}
-                          to={to}
-                          end
-                          onClick={() => setOpen(false)}
-                          className="site-mobile-nav-link"
-                        >
-                          {label}
-                        </NavLink>
-                      ))}
-                    </div>
+                  <nav aria-label={inApp ? "Mobile workspace navigation" : "Mobile navigation"} className="mt-4">
+                    {mobileGroups.map(({ label, links }) => (
+                      <div key={label}>
+                        <p className="site-mobile-nav-label">{label}</p>
+                        <div className="site-mobile-nav-group">
+                          {links.map(({ to, label }) => (
+                            <NavLink
+                              key={to}
+                              to={to}
+                              end
+                              onClick={() => setOpen(false)}
+                              className="site-mobile-nav-link"
+                            >
+                              {label}
+                            </NavLink>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
                   </nav>
                 </SheetContent>
               </Sheet>

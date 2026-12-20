@@ -31,8 +31,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: |
-          uv pip install --system -r requirements.txt -r requirements-dev.txt
+        run: uv pip install --system -c requirements-ci-constraints.txt -r requirements.txt -r requirements-dev.txt
 
       - name: Run tests
         run: python -m pytest tests/ -v --tb=short -q
@@ -64,7 +63,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: uv pip install --system -r requirements.txt
+        run: uv pip install --system -c requirements-ci-constraints.txt -r requirements.txt
 
       - name: Measure and check the safety thresholds
         run: python -m app.services.row_intelligence_benchmark.run --seed 0 --out reports/ri_benchmark.json --check

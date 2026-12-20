@@ -1,0 +1,17 @@
+region,product,amount,quantity
+North,Notebook,12.50,2
+South,Notebook,18.75,3
+East,Pen,4.50,4
+West,Paper,17.20,3
+North,Paper,6.20,1
+South,Pen,7.40,6
+East,Notebook,25.00,4
+West,Pen,3.10,2
+North,Pen,5.20,5
+South,Paper,14.30,2
+East,Paper,11.50,2
+West,Notebook,30.00,5
+North,Notebook,,1
+South,Paper,22.00,4
+East,Pen,8.10,7
+West,Paper,9.75,2

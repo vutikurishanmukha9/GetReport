@@ -400,12 +400,7 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
 
   // ─── RENDER: UPLOAD UI ────────────────────────────────────────────────────
   return (
-    <m.div
-      className="max-w-3xl mx-auto space-y-6"
-      initial={{ opacity: 0, y: 15 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: 0.1 }}
-    >
+    <div className="workspace-upload max-w-3xl mx-auto space-y-6">
       {/* Process Pipeline: shown when processing is active */}
       <AnimatePresence>
         {isProcessing && taskId && (
@@ -450,7 +445,7 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
       </AnimatePresence>
 
       {(!isProcessing || !taskId) && (
-        <Card className="rounded-xl border border-border bg-card">
+        <Card className="workspace-upload-card rounded-xl border border-border bg-card">
           <CardContent className="space-y-5 p-3 sm:space-y-6 sm:p-4">
             {isProcessing ? (
               <div className="grid justify-items-center gap-3 rounded-lg border border-border bg-background px-4 py-8 text-center sm:py-10" aria-busy="true">
@@ -468,7 +463,8 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
             ) : (
               <>
                 <div
-                  className={`grid justify-items-center rounded-lg border border-dashed px-4 py-7 text-center transition-colors sm:px-6 sm:py-10 ${isDragging ? "border-brand bg-accent" : "border-input bg-background"}`}
+                  className="workspace-dropzone"
+                  data-dragging={isDragging}
                   onDragOver={(event) => {
                     event.preventDefault();
                     setIsDragging(true);
@@ -480,47 +476,47 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
                   }}
                   onDrop={handleDrop}
                 >
-                  <div className="mb-3.5 grid size-12 place-items-center rounded-lg border border-border bg-card text-brand">
-                    <Upload className="size-5" aria-hidden="true" />
+                  <div className="workspace-sheet-art" aria-hidden="true">
+                    <span className="workspace-sheet-grid" />
                   </div>
-                  <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
-                    {isDragging ? "Drop datasets here" : "Add datasets"}
-                  </h2>
-                  <p className="mt-2 max-w-[46ch] text-balance text-sm leading-relaxed text-muted-foreground">
-                    Drop your files here or browse to select them. Stage one or more datasets before starting the audit.
-                  </p>
-                  <div className="mt-5 grid w-full max-w-[24rem] gap-2 sm:w-auto sm:max-w-none sm:grid-cols-2">
-                    <label className="file-picker block">
-                      <input
-                        type="file"
-                        multiple
-                        accept=".csv,.xlsx,.xls,.parquet,.json,.jsonl,.ndjson,.tsv,.feather,.arrow,.gz"
-                        onChange={handleFileSelect}
-                        className="sr-only"
-                      />
-                      <Button asChild className="h-11 w-full">
-                        <span>
-                          <Upload aria-hidden="true" />
-                          Browse files
-                        </span>
+                  <div className="workspace-dropzone-content">
+                    <h2>{isDragging ? "Drop datasets here" : "Add datasets"}</h2>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      Drag files here or browse to stage them for your audit.
+                    </p>
+                    <div className="workspace-upload-actions">
+                      <label className="file-picker block">
+                        <input
+                          type="file"
+                          multiple
+                          accept=".csv,.xlsx,.xls,.parquet,.json,.jsonl,.ndjson,.tsv,.feather,.arrow,.gz"
+                          onChange={handleFileSelect}
+                          className="sr-only"
+                        />
+                        <Button asChild className="h-11 w-full">
+                          <span>
+                            <Upload aria-hidden="true" />
+                            Browse files
+                          </span>
+                        </Button>
+                      </label>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        ref={snowflakeTriggerRef}
+                        onClick={() => setIsSnowflakeModalOpen(true)}
+                        className="h-11 w-full"
+                      >
+                        <Database aria-hidden="true" />
+                        Connect Snowflake
                       </Button>
-                    </label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      ref={snowflakeTriggerRef}
-                      onClick={() => setIsSnowflakeModalOpen(true)}
-                      className="h-11 w-full"
-                    >
-                      <Database aria-hidden="true" />
-                      Connect Snowflake
-                    </Button>
+                    </div>
+                    <p className="mt-3.5 text-xs leading-relaxed text-muted-foreground">CSV, Excel, Parquet, TSV, JSON, and more</p>
                   </div>
-                  <p className="mt-4 text-xs leading-relaxed text-muted-foreground">CSV, Excel, Parquet, TSV, JSON, and more</p>
                 </div>
 
                 {stagedFiles.length === 0 && (
-                  <div className="px-1 pb-1 text-center">
+                  <div className="workspace-sample-strip">
                     <h3 className="mb-3 text-sm font-semibold">Try a sample dataset</h3>
                     <div className="grid gap-2 sm:grid-cols-3">
                       {[
@@ -531,10 +527,10 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
                         <Button
                           key={id}
                           type="button"
-                          variant="secondary"
+                          variant="outline"
                           size="sm"
                           onClick={() => handleLoadSample(id)}
-                          className="h-auto min-h-10 whitespace-normal px-2 py-2 leading-snug"
+                          className="workspace-sample h-auto min-h-11 whitespace-normal px-3 py-2 leading-snug"
                         >
                           <FileSpreadsheet className="text-brand" aria-hidden="true" />
                           <span>{label}</span>
@@ -740,6 +736,6 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
           });
         }}
       />
-    </m.div>
+    </div>
   );
 };

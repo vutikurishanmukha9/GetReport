@@ -1,16 +1,3 @@
-import {
-  Activity,
-  AlignLeft,
-  BarChart3,
-  Filter,
-  Grid,
-  Layers,
-  PieChart,
-  Sliders,
-  Table2,
-  TrendingUp,
-} from "lucide-react";
-
 export interface SchemaColumnMeta {
   name: string;
   type: number;
@@ -45,19 +32,27 @@ export interface SupersetExploreStudioProps {
 }
 
 export const CHART_TYPES = [
-  { id: "echarts_bar", label: "Column (Vert)", icon: BarChart3, desc: "Vertical categorical comparisons & counts" },
-  { id: "echarts_horizontal_bar", label: "Bar (Horiz)", icon: AlignLeft, desc: "Horizontal ranking & clean labels" },
-  { id: "echarts_line", label: "Line / Trend", icon: TrendingUp, desc: "Trends & series distributions" },
-  { id: "echarts_combo", label: "Dual Combo", icon: TrendingUp, desc: "Bar (Left Y) + Line (Right Y) Dual Axis" },
-  { id: "echarts_area", label: "Area Fill", icon: Layers, desc: "Cumulative series volume" },
-  { id: "echarts_pie", label: "Pie / Donut", icon: PieChart, desc: "Part-to-whole proportions" },
-  { id: "echarts_funnel", label: "Funnel Flow", icon: Filter, desc: "Stage conversion step drop-offs" },
-  { id: "echarts_radar", label: "Radar Spider", icon: Activity, desc: "Multi-axis indicator radar web" },
-  { id: "echarts_scatter", label: "Scatter Plot", icon: Sliders, desc: "Bivariate correlations" },
-  { id: "echarts_heatmap", label: "2D Heatmap", icon: Grid, desc: "Matrix intensity (requires 2 dims)" },
-  { id: "echarts_boxplot", label: "Boxplot", icon: Table2, desc: "Five-number quartile spread" },
-  { id: "echarts_treemap", label: "Treemap", icon: Grid, desc: "Hierarchical rectangular area" },
+  { id: "echarts_bar", label: "Column", desc: "Compare values across groups with vertical bars." },
+  { id: "echarts_horizontal_bar", label: "Bar", desc: "Rank groups with long labels using horizontal bars." },
+  { id: "echarts_dot_plot", label: "Dot plot", desc: "Compare values across groups by their position on a shared scale." },
+  { id: "echarts_line", label: "Line", desc: "Follow changes across ordered groups or dates." },
+  { id: "echarts_step_line", label: "Step line", desc: "Show each value holding until the next observation." },
+  { id: "echarts_combo", label: "Bar + line", desc: "Compare two metrics on separate axes. Choose a secondary metric." },
+  { id: "echarts_area", label: "Area", desc: "Show the magnitude of a series with a fill beneath the line." },
+  { id: "echarts_stacked_area", label: "Stacked area", desc: "Show how breakdowns contribute to totals. Use a count or sum." },
+  { id: "echarts_pie", label: "Donut", desc: "Show each group’s share of the displayed nonnegative values." },
+  { id: "echarts_funnel", label: "Funnel", desc: "Compare nonnegative values across stages." },
+  { id: "echarts_radar", label: "Radar", desc: "Compare a metric across categories on radial axes." },
+  { id: "echarts_scatter", label: "Scatter", desc: "Plot the aggregate against each value of the selected dimension." },
+  { id: "echarts_heatmap", label: "Heatmap", desc: "Compare the values at intersections of two dimensions." },
+  { id: "echarts_boxplot", label: "Box plot", desc: "Show the median, quartiles, and range of a numeric metric by group." },
+  { id: "echarts_treemap", label: "Treemap", desc: "Compare nonnegative values by rectangle size." },
 ];
+
+export const BREAKDOWN_CHARTS = new Set([
+  "echarts_bar", "echarts_horizontal_bar", "echarts_dot_plot", "echarts_line",
+  "echarts_step_line", "echarts_area", "echarts_stacked_area", "echarts_heatmap", "table",
+]);
 
 export const AGGREGATIONS = [
   { id: "COUNT", label: "Count of Rows" },
@@ -89,5 +84,3 @@ export const FILTER_OPERATORS = [
   { id: "is_null", label: "Is Null" },
   { id: "is_not_null", label: "Is Not Null" },
 ];
-
-export { BI_PALETTES as COLOR_PALETTES } from "@/lib/chart-theme";

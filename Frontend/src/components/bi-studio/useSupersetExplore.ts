@@ -4,6 +4,7 @@ import { api } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
 import type { RecentDatasetItem } from "@/types/api";
 import type { ChartClickPayload } from "./NativeEChartsView";
+import { BREAKDOWN_CHARTS } from "./constants";
 import type {
   FilterItem,
   SchemaColumnMeta,
@@ -36,6 +37,7 @@ export function useSupersetExplore({
   const nativeChartInstanceRef = useRef<echarts.ECharts | null>(null);
   const lastExecutedKeyRef = useRef<string>("");
   const lastQueryResultRef = useRef<any>(null);
+  const latestQuery = useRef(0);
 
   const [availableDatasets, setAvailableDatasets] = useState<RecentDatasetItem[]>([]);
   const [taskSelection, setTaskSelection] = useState<{ propId: string | undefined; activeId: string | undefined }>({
@@ -84,11 +86,11 @@ export function useSupersetExplore({
   const [filters, setFilters] = useState<FilterItem[]>([]);
   const [rowLimit, setRowLimit] = useState<number>(25);
   const [sortOrder, setSortOrder] = useState<string>("desc");
-  const [colorPalette, setColorPalette] = useState<string>("supersetColors");
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [copiedChart, setCopiedChart] = useState<boolean>(false);
 
   const [executing, setExecuting] = useState<boolean>(false);
+  const [queryError, setQueryError] = useState<string | null>(null);
   const [queryResult, setQueryResult] = useState<any>(null);
   const [viewMode, setViewMode] = useState<"chart" | "data">("chart");
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -100,23 +102,22 @@ export function useSupersetExplore({
   const [tablePage, setTablePage] = useState<number>(1);
   const [tablePageSize, setTablePageSize] = useState<number>(10);
 
-  useEffect(() => {
-    const handleResize = () => {
-      if (nativeChartInstanceRef.current) {
-        try {
-          nativeChartInstanceRef.current.resize();
-        } catch {
-          // ignore
-        }
-      }
-    };
-    window.addEventListener("resize", handleResize);
-    const timer = setTimeout(handleResize, 100);
-    return () => {
-      window.removeEventListener("resize", handleResize);
-      clearTimeout(timer);
-    };
-  }, [mobileTab, isFullscreen, viewMode]);
+  useEffect(() => () => { latestQuery.current += 1; }, []);
+
+  const breakdown = BREAKDOWN_CHARTS.has(chartType) && secondaryDimension !== dimension ? secondaryDimension : "";
+  const comboMetric = chartType === "echarts_combo" ? secondaryMetric : "";
+  let chartInputIssue = "";
+  if (chartType === "echarts_heatmap" && !breakdown) {
+    chartInputIssue = "Choose a secondary breakdown for the heatmap.";
+  } else if (chartType === "echarts_stacked_area" && !breakdown) {
+    chartInputIssue = "Choose a secondary breakdown for the stacked area chart.";
+  } else if (chartType === "echarts_stacked_area" && metric && !["COUNT", "SUM"].includes(aggregate)) {
+    chartInputIssue = "Choose Count or Sum for the stacked area chart.";
+  } else if (chartType === "echarts_combo" && !comboMetric) {
+    chartInputIssue = "Choose a secondary metric for the bar + line chart.";
+  } else if (chartType === "echarts_boxplot" && !metric) {
+    chartInputIssue = "Choose a numeric metric for the box plot.";
+  }
 
   useEffect(() => {
     if (!allowDatasetSwitching && initialTaskId) return;
@@ -174,16 +175,17 @@ export function useSupersetExplore({
         const targetAgg = topRec?.aggregate || (targetMetric ? "AVG" : "COUNT");
         const targetChartType = topRec?.chart_type || "echarts_bar";
 
-        if (topRec?.chart_type) setChartType(topRec.chart_type);
+        setChartType(targetChartType);
         setDimension(targetDim);
         setMetric(targetMetric);
         setAggregate(targetAgg);
-        if (topRec?.secondary_metric) setSecondaryMetric(topRec.secondary_metric);
-        if (topRec?.secondary_aggregate) setSecondaryAggregate(topRec.secondary_aggregate);
-        if (topRec?.time_grain) setTimeGrain(topRec.time_grain);
+        setSecondaryDimension(topRec?.secondary_dimension || "");
+        setSecondaryMetric(topRec?.secondary_metric || "");
+        setSecondaryAggregate(topRec?.secondary_aggregate || "AVG");
+        setTimeGrain(topRec?.time_grain || "");
 
         if (res.default_query_result) {
-          const prewarmedKey = `${selectedTaskId}|${targetChartType}|${targetDim}|${targetMetric}|${targetAgg}|${topRec?.secondary_dimension || ""}|${topRec?.secondary_metric || ""}|${topRec?.time_grain || ""}|[]|25|desc|supersetColors|grouped`;
+          const prewarmedKey = `${selectedTaskId}|${targetChartType}|${targetDim}|${targetMetric}|${targetAgg}|${topRec?.secondary_dimension || ""}|${topRec?.secondary_metric || ""}|${topRec?.secondary_aggregate || "AVG"}|linear|${topRec?.time_grain || ""}|[]|25|desc|grouped`;
           lastExecutedKeyRef.current = prewarmedKey;
           lastQueryResultRef.current = res.default_query_result;
           setQueryResult(res.default_query_result);
@@ -203,7 +205,11 @@ export function useSupersetExplore({
 
   const executeQuery = useCallback(
     async (signal?: AbortSignal, force: boolean = false) => {
-      if (!selectedTaskId || !dimension) return;
+      const request = ++latestQuery.current;
+      if (!selectedTaskId || !dimension || chartInputIssue || loadingSchema || schemaError) {
+        setExecuting(false);
+        return;
+      }
 
       const activeFilters = filters
         .filter((f) => f.column && (f.operator.includes("null") || f.value.trim() !== ""))
@@ -213,11 +219,15 @@ export function useSupersetExplore({
           value: f.operator.includes("null") ? null : f.value,
         }));
 
-      const currentKey = `${selectedTaskId}|${chartType}|${dimension}|${metric}|${aggregate}|${secondaryDimension || ""}|${secondaryMetric || ""}|${timeGrain || ""}|${JSON.stringify(activeFilters)}|${rowLimit}|${sortOrder}|${colorPalette}|${barMode}`;
+      const currentKey = `${selectedTaskId}|${chartType}|${dimension}|${metric}|${aggregate}|${breakdown}|${comboMetric}|${secondaryAggregate}|${yAxisScale}|${timeGrain}|${JSON.stringify(activeFilters)}|${rowLimit}|${sortOrder}|${barMode}`;
+      if (!force && lastExecutedKeyRef.current === currentKey && lastQueryResultRef.current) {
+        setQueryResult(lastQueryResultRef.current);
+        setQueryError(null);
+        setExecuting(false);
+        return;
+      }
 
-      if (!force && lastExecutedKeyRef.current === currentKey && lastQueryResultRef.current) return;
-      lastExecutedKeyRef.current = currentKey;
-
+      setQueryError(null);
       setExecuting(true);
       try {
         const res = await api.querySupersetExplore(
@@ -225,34 +235,37 @@ export function useSupersetExplore({
             task_id: selectedTaskId,
             chart_type: chartType,
             dimension,
-            secondary_dimension: secondaryDimension || undefined,
+            secondary_dimension: breakdown || undefined,
             bar_mode: barMode,
             metric: metric || undefined,
             aggregate,
-            secondary_metric: secondaryMetric || undefined,
+            secondary_metric: comboMetric || undefined,
             secondary_aggregate: secondaryAggregate || undefined,
             y_axis_scale: yAxisScale || "linear",
             time_grain: timeGrain || undefined,
             filters: activeFilters.length > 0 ? activeFilters : undefined,
             row_limit: rowLimit,
             sort_order: sortOrder,
-            color_palette: colorPalette,
+            color_palette: "supersetColors",
           },
           signal,
         );
-        if (signal?.aborted) return;
+        if (signal?.aborted || request !== latestQuery.current) return;
+        lastExecutedKeyRef.current = currentKey;
         lastQueryResultRef.current = res;
         setQueryResult(res);
       } catch (err: unknown) {
-        if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        if (signal?.aborted || request !== latestQuery.current || (err instanceof DOMException && err.name === "AbortError")) return;
+        const message = err instanceof Error ? err.message : "Could not execute analytical aggregation.";
+        setQueryError(message);
         console.error("Explore query execution failed:", err);
         toast({
           title: "Query Failed",
-          description: err instanceof Error ? err.message : "Could not execute analytical aggregation.",
+          description: message,
           variant: "destructive",
         });
       } finally {
-        if (!signal?.aborted) setExecuting(false);
+        if (!signal?.aborted && request === latestQuery.current) setExecuting(false);
       }
     },
     [
@@ -260,26 +273,26 @@ export function useSupersetExplore({
       dimension,
       filters,
       chartType,
-      secondaryDimension,
+      breakdown,
       barMode,
       metric,
       aggregate,
-      secondaryMetric,
+      comboMetric,
       secondaryAggregate,
       yAxisScale,
       timeGrain,
       rowLimit,
       sortOrder,
-      colorPalette,
+      chartInputIssue,
+      loadingSchema,
+      schemaError,
       toast,
     ],
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    if (dimension && selectedTaskId) {
-      void executeQuery(controller.signal);
-    }
+    void executeQuery(controller.signal);
     return () => controller.abort();
   }, [executeQuery, dimension, selectedTaskId]);
 
@@ -298,12 +311,12 @@ export function useSupersetExplore({
   const applyRecommendation = (rec: any) => {
     if (rec.chart_type) setChartType(rec.chart_type);
     if (rec.dimension) setDimension(rec.dimension);
-    if (rec.secondary_dimension !== undefined) setSecondaryDimension(rec.secondary_dimension || "");
+    setSecondaryDimension(rec.secondary_dimension || "");
     if (rec.metric !== undefined) setMetric(rec.metric || "");
     if (rec.aggregate) setAggregate(rec.aggregate);
-    if (rec.secondary_metric !== undefined) setSecondaryMetric(rec.secondary_metric || "");
+    setSecondaryMetric(rec.secondary_metric || "");
     if (rec.secondary_aggregate) setSecondaryAggregate(rec.secondary_aggregate);
-    if (rec.time_grain !== undefined) setTimeGrain(rec.time_grain || "");
+    setTimeGrain(rec.time_grain || "");
     if (rec.row_limit) setRowLimit(rec.row_limit);
     setTablePage(1);
     toast({ title: "Preset Applied", description: `Loaded: ${rec.title}` });
@@ -354,8 +367,9 @@ export function useSupersetExplore({
 
   const handleChartClick = useCallback(
     (params: ChartClickPayload) => {
-      if (params && params.name && dimension) {
+      if (params.name != null && dimension && !timeGrain) {
         const clickedVal = String(params.name);
+        if (!queryResult?.records?.some((row: Record<string, unknown>) => String(row[dimension]) === clickedVal)) return;
         setFilters((prev) => [
           ...prev.filter((f) => f.column !== dimension),
           { id: Math.random().toString(), column: dimension, operator: "eq", value: clickedVal },
@@ -363,7 +377,7 @@ export function useSupersetExplore({
         toast({ title: "Filter Applied", description: `Filtered by ${dimension} = "${clickedVal}"` });
       }
     },
-    [dimension, toast],
+    [dimension, queryResult, timeGrain, toast],
   );
 
   const handleExportCsv = () => {
@@ -439,11 +453,11 @@ export function useSupersetExplore({
     setRowLimit,
     sortOrder,
     setSortOrder,
-    colorPalette,
-    setColorPalette,
     recommendations,
     copiedChart,
     executing,
+    chartInputIssue,
+    queryError,
     queryResult,
     viewMode,
     setViewMode,
