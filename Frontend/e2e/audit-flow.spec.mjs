@@ -14,7 +14,7 @@ test("upload, review, explore, and download a dataset audit", async ({ page }) =
   });
 
   await test.step("Review the pending issue and start the audit", async () => {
-    const approve = page.getByRole("button", { name: "Approve All", exact: true });
+    const approve = page.getByRole("button", { name: /^Approve All(?: \d+)?$/ });
     await expect(approve).toBeEnabled();
     const [approval] = await Promise.all([
       page.waitForResponse((response) =>
