@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import * as echarts from "echarts";
+import type * as echarts from "echarts";
 import { api } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
+import type { RecentDatasetItem } from "@/types/api";
 import type { ChartClickPayload } from "./NativeEChartsView";
 import type {
-  DatasetItem,
   FilterItem,
   SchemaColumnMeta,
   SupersetExploreStudioProps,
@@ -37,7 +37,7 @@ export function useSupersetExplore({
   const lastExecutedKeyRef = useRef<string>("");
   const lastQueryResultRef = useRef<any>(null);
 
-  const [availableDatasets, setAvailableDatasets] = useState<DatasetItem[]>([]);
+  const [availableDatasets, setAvailableDatasets] = useState<RecentDatasetItem[]>([]);
   const [taskSelection, setTaskSelection] = useState<{ propId: string | undefined; activeId: string | undefined }>({
     propId: initialTaskId,
     activeId: initialTaskId,
@@ -49,7 +49,7 @@ export function useSupersetExplore({
         ? initialTaskId
         : taskSelection.activeId;
 
-  const [activeDatasetMeta, setActiveDatasetMeta] = useState<DatasetItem | null>(() => {
+  const [activeDatasetMeta, setActiveDatasetMeta] = useState<RecentDatasetItem | null>(() => {
     if (!initialInfo || !initialTaskId) return null;
     return {
       task_id: initialTaskId,
@@ -64,6 +64,8 @@ export function useSupersetExplore({
   });
 
   const [loadingSchema, setLoadingSchema] = useState<boolean>(true);
+  const [schemaError, setSchemaError] = useState(false);
+  const [schemaAttempt, setSchemaAttempt] = useState(0);
   const [schemaColumns, setSchemaColumns] = useState<SchemaColumnMeta[]>([]);
   const [numericCols, setNumericCols] = useState<string[]>([]);
   const [, setCategoricalCols] = useState<string[]>([]);
@@ -145,6 +147,7 @@ export function useSupersetExplore({
     if (!selectedTaskId) return;
     let cancelled = false;
     setLoadingSchema(true);
+    setSchemaError(false);
     api
       .getSupersetSchema(selectedTaskId)
       .then((res) => {
@@ -187,16 +190,16 @@ export function useSupersetExplore({
         }
         setLoadingSchema(false);
       })
-      .catch((err) => {
+      .catch(() => {
         if (cancelled) return;
-        console.error("Failed to load Superset schema:", err);
-        toast({ title: "Schema Error", description: "Could not introspect dataset schema.", variant: "destructive" });
+        setQueryResult(null);
+        setSchemaError(true);
         setLoadingSchema(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedTaskId, toast]);
+  }, [selectedTaskId, schemaAttempt]);
 
   const executeQuery = useCallback(
     async (signal?: AbortSignal, force: boolean = false) => {
@@ -312,7 +315,7 @@ export function useSupersetExplore({
       const base64Url = nativeChartInstanceRef.current.getDataURL({
         type: "png",
         pixelRatio: 2,
-        backgroundColor: "#07080a",
+        backgroundColor: "transparent",
       });
       const link = document.createElement("a");
       link.href = base64Url;
@@ -332,7 +335,7 @@ export function useSupersetExplore({
       const dataUrl = nativeChartInstanceRef.current.getDataURL({
         type: "png",
         pixelRatio: 2,
-        backgroundColor: "#07080a",
+        backgroundColor: "transparent",
       });
       if (dataUrl) {
         const res = await fetch(dataUrl);
@@ -405,6 +408,8 @@ export function useSupersetExplore({
     selectDataset,
     activeDatasetMeta,
     loadingSchema,
+    schemaError,
+    retrySchema: () => setSchemaAttempt((attempt) => attempt + 1),
     schemaColumns,
     numericCols,
     temporalCols,

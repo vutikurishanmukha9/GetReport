@@ -166,19 +166,9 @@ class ComparisonService:
         return comparison
 
     def _normalize_columns(self, df: pl.DataFrame) -> pl.DataFrame:
-        # Simple local normalization just for comparison key matching
-        # Uses the same logic as data_processing._to_snake_case ideally, 
-        # but re-implementing simple heavy lifting here to avoid circular imports if strict
-        # Assuming we can just use the column names as is if they match
-        import re
-        def to_snake(name: str) -> str:
-            name = name.strip()
-            name = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', name)
-            name = re.sub(r'[^a-zA-Z0-9_]', '_', name)
-            name = re.sub(r'_+', '_', name).strip('_').lower()
-            return name
-        
-        new_names = {c: to_snake(c) for c in df.columns}
+        from app.services.data_processing import _build_unique_snake_columns
+
+        new_names = _build_unique_snake_columns(df.columns)
         return df.rename(new_names)
 
     def _compare_column(self, s_before: pl.Series, s_after: pl.Series, col_name: str) -> ColumnComparison:

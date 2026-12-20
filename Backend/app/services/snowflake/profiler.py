@@ -26,66 +26,43 @@ def profile_parquet_out_of_core(parquet_path: str) -> Dict[str, Any]:
     file_meta = pq.read_metadata(parquet_path)
     total_rows = file_meta.num_rows
     total_bytes = os.path.getsize(parquet_path)
-    col_names = [file_meta.schema.names[i] for i in range(file_meta.num_columns)]
-
+    col_names = file_meta.schema.to_arrow_schema().names
+    columns = {name: {
+        "total_count": total_rows, "non_null_count": None, "null_count": None,
+        "null_percentage": None, "approx_distinct_count": None,
+    } for name in col_names}
+    measured = 0
+    # Bind source columns by ordinal. DuckDB identifiers are case-insensitive
+    # even when quoted, whereas Parquet can distinguish "Amount" and "amount".
+    aliases = ", ".join(f"c{i}" for i in range(len(col_names)))
     con = duckdb.connect(database=":memory:")
     try:
-        # Enforce memory safety limits
-        con.execute("SET memory_limit = '200MB';")
-        con.execute("SET threads = 2;")
-        con.execute("SET preserve_insertion_order = false;")
-
-        escaped_path = parquet_path.replace("'", "''")
-        columns_profile: Dict[str, Dict[str, Any]] = {}
-
-        # Profile columns in chunks of 20 to strictly cap peak execution RSS
-        chunk_size = 20
-        for i in range(0, len(col_names), chunk_size):
-            chunk = col_names[i : i + chunk_size]
-            select_clauses = []
-            for col in chunk:
-                # Quoted identifier for safe SQL extraction in DuckDB
-                qcol = f'"{col}"'
-                select_clauses.extend([
-                    f"COUNT({qcol}) AS count_{col}",
-                    f"COUNT(*) - COUNT({qcol}) AS nulls_{col}",
-                    f"approx_count_distinct({qcol}) AS distinct_{col}",
-                ])
-
-            query = f"SELECT {', '.join(select_clauses)} FROM read_parquet('{escaped_path}')"
-            result = con.execute(query).fetchone()
-
-            if result:
-                idx = 0
-                for col in chunk:
-                    cnt = result[idx]
-                    nulls = result[idx + 1]
-                    distinct = result[idx + 2]
-                    idx += 3
-
-                    null_pct = round((nulls / total_rows * 100), 2) if total_rows > 0 else 0.0
-                    columns_profile[col] = {
-                        "total_count": total_rows,
-                        "non_null_count": cnt,
-                        "null_count": nulls,
-                        "null_percentage": null_pct,
-                        "approx_distinct_count": distinct,
-                    }
-
-        return {
-            "total_rows": total_rows,
-            "total_columns": len(col_names),
-            "file_size_bytes": total_bytes,
-            "columns": columns_profile,
-        }
-    except Exception as e:
-        logger.error("Out-of-core DuckDB profiling failed for %s: %s", parquet_path, e)
-        # Graceful basic fallback using parquet file metadata
-        return {
-            "total_rows": total_rows,
-            "total_columns": len(col_names),
-            "file_size_bytes": total_bytes,
-            "columns": {col: {"total_count": total_rows, "null_count": 0} for col in col_names},
-        }
+        con.execute("SET memory_limit = '200MB'")
+        con.execute("SET threads = 2")
+        con.execute("SET preserve_insertion_order = false")
+        for start in range(0, len(col_names), 20):
+            chunk = col_names[start:start + 20]
+            expressions = [
+                f"COUNT(c{i}), approx_count_distinct(c{i})"
+                for i in range(start, start + len(chunk))
+            ]
+            query = f"SELECT {', '.join(expressions)} FROM read_parquet(?) AS src({aliases})"
+            try:
+                row = con.execute(query, [os.fspath(parquet_path)]).fetchone()
+            except duckdb.Error:
+                logger.warning("Column profiling unavailable for chunk starting at %d", start, exc_info=True)
+                continue
+            for offset, name in enumerate(chunk):
+                count, distinct = row[offset * 2:offset * 2 + 2]
+                nulls = total_rows - count
+                columns[name].update(non_null_count=count, null_count=nulls,
+                                     null_percentage=round(100 * nulls / total_rows, 2) if total_rows else 0.0,
+                                     approx_distinct_count=distinct)
+            measured += len(chunk)
     finally:
         con.close()
+    status = "complete" if measured == len(col_names) else ("partial" if measured else "unavailable")
+    return {
+        "total_rows": total_rows, "total_columns": len(col_names), "file_size_bytes": total_bytes,
+        "profile_status": status, "columns": columns,
+    }

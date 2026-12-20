@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { api, type StatusResponse } from "@/services/api";
 import { IssueLedger } from "@/components/IssueLedger";
 import { FileUpload } from "@/components/FileUpload";
+import { AuditBatchPanel } from "@/components/AuditBatchPanel";
 import { Dashboard } from "@/pages/Dashboard";
 import { ChatInterface } from "@/components/ChatInterface";
 import { SupersetExploreStudio } from "@/components/SupersetExploreStudio";
 import { ReportGeneration } from "@/components/ReportGeneration";
+import { useReportPdfFlow } from "@/components/report-tabs/useReportPdfFlow";
 import { useTaskStatus } from "@/hooks/useTaskStatus";
 import type {
   AnalysisResult,
@@ -164,7 +166,7 @@ describe("frontend bridge regressions", () => {
       />,
     );
 
-    expect(screen.getByText("Modified")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /modified/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /view polars code/i }));
 
     const editBtn = await screen.findByRole("button", { name: /edit fix/i });
@@ -209,6 +211,84 @@ describe("frontend bridge regressions", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("workforce_compensation_attrition.csv")).toBeInTheDocument();
+  });
+
+  it("defaults multiple files to separate audits and opens the resulting batch", async () => {
+    const batch = {
+      batch_id: "batch_0123456789ab",
+      task_ids: ["order-job", "customer-job"],
+      tasks: [{ task_id: "order-job", filename: "orders.csv" }, { task_id: "customer-job", filename: "customers.csv" }],
+    };
+    const submitted = vi.spyOn(api, "uploadAuditBatch").mockResolvedValue(batch);
+    const inspect = vi.spyOn(api, "inspectHeaders");
+    const onBatch = vi.fn();
+    const { container } = render(<MemoryRouter><FileUpload onFileUploaded={vi.fn()} onAuditBatchStarted={onBatch} /></MemoryRouter>);
+    const files = [new File(["id\n1\n"], "orders.csv"), new File(["id\n2\n"], "customers.csv")];
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } });
+
+    expect(screen.getByRole("radio", { name: /audit separately/i })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Start 2 separate audits" }));
+    await waitFor(() => expect(onBatch).toHaveBeenCalledWith(batch));
+    expect(submitted).toHaveBeenCalledWith(files, expect.any(Function));
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
+  it("sends a three-file relationship plan for preview and requires a fresh preview after changes", async () => {
+    const columns = [
+      { filename: "orders.csv", columns: ["Order ID", "Customer ID"], join_columns: ["order_id", "customer_id"] },
+      { filename: "customers.csv", columns: ["ID", "Region ID"], join_columns: ["id", "region_id"] },
+      { filename: "regions.parquet", columns: ["ID", "Region"], join_columns: ["id", "region"] },
+    ];
+    vi.spyOn(api, "inspectHeaders").mockResolvedValue({ files: columns });
+    const preview = vi.spyOn(api, "previewJoinedAudit").mockImplementation(async (files, plan) => ({
+      files: files.map(file => ({ filename: file.name, rows: 2 })),
+      steps: plan.map(step => ({ ...step, left_rows: 2, right_rows: 2, left_unmatched: 1, right_unmatched: 1, matched_pairs: 1, extra_matches: 0, output_rows: 1 })),
+      output_rows: 1,
+      output_columns: 6,
+    }));
+    const submit = vi.spyOn(api, "startJoinedAudit").mockResolvedValue({ task_id: "join-job", message: "Inspection started." });
+    vi.spyOn(api, "getTaskStatus").mockResolvedValue({ task_id: "join-job", status: "PROCESSING", progress: 10, message: "Inspecting" });
+    const { container } = render(<MemoryRouter><FileUpload onFileUploaded={vi.fn()} /></MemoryRouter>);
+    const files = columns.map(file => new File(["id\n1\n"], file.filename));
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } });
+    fireEvent.click(screen.getByRole("radio", { name: /join and audit/i }));
+
+    const first = within(await screen.findByRole("group", { name: "Relationship 1" }));
+    const second = within(screen.getByRole("group", { name: "Relationship 2" }));
+    fireEvent.change(first.getByLabelText("Included column"), { target: { value: "customer_id" } });
+    fireEvent.change(first.getByLabelText("Matching column"), { target: { value: "id" } });
+    fireEvent.change(second.getByLabelText("Included dataset"), { target: { value: "1" } });
+    fireEvent.change(second.getByLabelText("Included column"), { target: { value: "region_id" } });
+    fireEvent.change(second.getByLabelText("Matching column"), { target: { value: "id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview join" }));
+    await screen.findByText("1 joined row · 6 columns");
+    expect(submit).not.toHaveBeenCalled();
+
+    fireEvent.change(first.getByLabelText("Rows to keep"), { target: { value: "left" } });
+    expect(screen.queryByRole("button", { name: "Start joined audit" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview join" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start joined audit" }));
+    const plan = [
+      { left_file: 0, left_key: "customer_id", right_file: 1, right_key: "id", how: "left" },
+      { left_file: 1, left_key: "region_id", right_file: 2, right_key: "id", how: "inner" },
+    ];
+    expect(preview).toHaveBeenLastCalledWith(files, plan, expect.any(Function));
+    expect(submit).toHaveBeenCalledWith(files, plan, expect.any(Function));
+  });
+
+  it("shows inspection progress and opens the selected job from a batch", async () => {
+    vi.spyOn(api, "getAuditBatch").mockResolvedValue({
+      batch_id: "batch_0123456789ab",
+      tasks: [
+        { task_id: "order-job", filename: "orders.csv", status: "waiting_for_user", progress: 40, message: "Review issues" },
+        { task_id: "customer-job", filename: "customers.csv", status: "processing", progress: 20, message: "Inspecting" },
+      ],
+    });
+    const open = vi.fn();
+    render(<AuditBatchPanel batchId="batch_0123456789ab" submissionErrors={[]} onOpenTask={open} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review inspection" }));
+    expect(open).toHaveBeenCalledWith("order-job");
+    expect(screen.getByRole("progressbar", { name: "customers.csv progress" })).toHaveValue(20);
   });
 
   it("FileUpload single sample uploads matching preset filename and locks issues before starting analysis", async () => {
@@ -398,6 +478,24 @@ describe("frontend bridge regressions", () => {
     });
   });
 
+  it("retries unavailable history and ignores legacy browser-wide records", async () => {
+    localStorage.setItem("getreport_audit_history", JSON.stringify([
+      { task_id: "old-id", filename: "cached.csv" },
+    ]));
+    try {
+      vi.spyOn(api, "listRecentDatasets")
+        .mockRejectedValueOnce(new Error("Unavailable"))
+        .mockResolvedValueOnce({ datasets: [] });
+      render(<MemoryRouter><Dashboard /></MemoryRouter>);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Audit history could not be loaded");
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("No Audits Found")).toBeInTheDocument();
+      expect(screen.queryByText("cached.csv")).toBeNull();
+    } finally {
+      localStorage.removeItem("getreport_audit_history");
+    }
+  });
+
   it("ChatInterface hydrates saved Golden KPIs, deletes via server id, and restores welcome prompt on Clear", async () => {
     vi.spyOn(api, "getGoldenQueries").mockResolvedValueOnce([
       {
@@ -558,6 +656,32 @@ describe("frontend bridge regressions", () => {
     expect(result.current.result).toBeNull();
   });
 
+  it("keeps the report open until Snowflake extract deletion is complete", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const message = "Waiting for the import to cancel.";
+    vi.spyOn(api, "deleteSnowflakeExtract")
+      .mockResolvedValueOnce({ task_id: "t-snowflake", status: "CANCELLING", deleted_files: 0, message })
+      .mockResolvedValueOnce({ task_id: "t-snowflake", status: "DELETED", deleted_files: 1, message: "Deleted." });
+    const onReset = vi.fn();
+    const toast = vi.fn();
+    const { result } = renderHook(() => useReportPdfFlow({
+      step: "preview",
+      taskId: "t-snowflake",
+      filename: "orders.parquet",
+      onComplete: vi.fn(),
+      onReset,
+      toast,
+    }));
+
+    await act(() => result.current.handleDeleteExtract());
+    expect(onReset).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenLastCalledWith({ title: "Cancelling Snowflake import", description: message });
+
+    await act(() => result.current.handleDeleteExtract());
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Extract Purged" }));
+  });
+
   it("ReportGeneration polls report readiness, preserves PDF blob URL, and renders Overview & Export Hub without Graph & Concepts", async () => {
     const statusSpy = vi.spyOn(api, "getReportStatus").mockResolvedValue({ status: "ready" });
     const blobSpy = vi
@@ -616,6 +740,7 @@ describe("frontend bridge regressions", () => {
     );
 
     expect(screen.getByText("Overview")).toBeInTheDocument();
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Graph & Concepts")).not.toBeInTheDocument();
     expect(screen.getByText("Export Hub")).toBeInTheDocument();
     const tabsList = screen.getByRole("tablist");

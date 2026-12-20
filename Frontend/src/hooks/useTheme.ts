@@ -11,9 +11,9 @@ export function getInitialTheme(): Theme {
     if (stored === "light" || stored === "dark") {
       return stored;
     }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "dark";
+    return "light";
   } catch {
-    return "dark";
+    return "light";
   }
 }
 
@@ -33,29 +33,13 @@ export function applyTheme(theme: Theme): void {
     if (metaThemeColor) {
       metaThemeColor.setAttribute(
         "content",
-        theme === "light" ? "#F5F2EB" : "#07080a"
+        theme === "light" ? "#FAFAF8" : "#141414"
       );
     }
 
     localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
     // Ignore environments where DOM or storage is unavailable
-  }
-}
-
-/**
- * Transitions the theme smoothly using the View Transitions API if supported,
- * falling back to synchronous atomic application without main-thread jank.
- */
-function transitionTheme(nextTheme: Theme): void {
-  const doc: (Document & { startViewTransition?: (cb: () => void) => void }) | null =
-    "document" in globalThis ? document : null;
-  if (doc?.startViewTransition) {
-    doc.startViewTransition(() => {
-      applyTheme(nextTheme);
-    });
-  } else {
-    applyTheme(nextTheme);
   }
 }
 
@@ -97,7 +81,7 @@ export function useTheme() {
 
   const setTheme = useCallback((nextTheme: Theme) => {
     setThemeState(nextTheme);
-    transitionTheme(nextTheme);
+    applyTheme(nextTheme);
     try {
       window.dispatchEvent(
         new CustomEvent<Theme>(THEME_CHANGE_EVENT, { detail: nextTheme })

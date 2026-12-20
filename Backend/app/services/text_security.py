@@ -121,7 +121,7 @@ def scan_text_hazards(df: pl.DataFrame) -> dict[str, Any]:
         
     if prompt_count > 0:
         findings.append({
-            "hazard": "Prompt-Injection Phrases",
+            "hazard": "Prompt Injection Phrases",
             "count": prompt_count,
             "columns": prompt_cols,
             "severity": "HIGH",

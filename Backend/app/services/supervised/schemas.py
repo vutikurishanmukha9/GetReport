@@ -54,6 +54,7 @@ class AutoMLResult:
     key_drivers: List[KeyDriver] = field(default_factory=list)
     summary: str = ""
     total_execution_time_sec: float = 0.0
+    preprocessor_meta: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {

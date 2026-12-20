@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { Suspense, useMemo } from "react";
 import {
   AlignLeft,
   BarChart3,
@@ -19,21 +19,27 @@ import { Button } from "@/components/ui/button";
 import { ExploreTelemetryDeck } from "./ExploreTelemetryDeck";
 import type { SupersetExploreStudioProps } from "./bi-studio/constants";
 import { useSupersetExplore } from "./bi-studio/useSupersetExplore";
-import { NativeEChartsView } from "./bi-studio/NativeEChartsView";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { Link } from "react-router-dom";
 import { ExploreControlsSidebar } from "./bi-studio/ExploreControlsSidebar";
 import { ExploreDataTable } from "./bi-studio/ExploreDataTable";
 
+const NativeEChartsView = lazyWithRetry(
+  () => import("./bi-studio/NativeEChartsView").then(({ NativeEChartsView }) => ({ default: NativeEChartsView })),
+  "NativeEChartsView",
+);
+
 function ExploreObservationsStrip({ insights }: { insights: any[] }) {
   return (
-    <div className="rounded-xl border border-stone-200/80 bg-white/80 dark:border-white/10 dark:bg-[#111218] p-3.5 sm:p-4 space-y-2.5 shadow-2xs">
-      <div className="flex items-center justify-between pb-1 border-b border-stone-100 dark:border-white/[0.06]">
+    <div className="rounded-xl border border-border bg-muted p-3.5 sm:p-4 space-y-2.5">
+      <div className="flex items-center justify-between pb-1 border-b border-border">
         <div className="flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-stone-400 dark:bg-zinc-500" />
-          <h4 className="text-[11px] font-mono uppercase tracking-[0.08em] text-stone-600 dark:text-zinc-400 font-medium">
+          <span className="h-1.5 w-1.5 rounded-full bg-secondary" />
+          <h4 className="text-[11px] font-mono uppercase tracking-[0.08em] text-muted-foreground font-medium">
             Key Observations &amp; Patterns
           </h4>
         </div>
-        <span className="text-[10px] font-mono text-stone-400 dark:text-zinc-500">
+        <span className="text-[10px] font-mono text-muted-foreground">
           {insights.length} observations
         </span>
       </div>
@@ -42,21 +48,21 @@ function ExploreObservationsStrip({ insights }: { insights: any[] }) {
         {insights.map((ins: any) => (
           <div
             key={ins.id}
-            className="group relative flex flex-col justify-between rounded-lg border border-stone-200/70 bg-stone-50/50 p-3 transition-colors hover:border-stone-300 dark:border-white/[0.05] dark:bg-white/[0.02] dark:hover:border-white/10"
+            className="group relative flex flex-col justify-between rounded-lg border border-border bg-muted p-3 transition-colors hover:border-border"
           >
             <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-[10px] font-mono font-medium uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+              <span className="text-[10px] font-mono font-medium uppercase tracking-wider text-muted-foreground">
                 {ins.badge || "Observation"}
               </span>
-              <span className="text-[10px] font-mono text-stone-400 dark:text-zinc-600">
+              <span className="text-[10px] font-mono text-muted-foreground">
                 {ins.type || "pattern"}
               </span>
             </div>
             <div>
-              <h5 className="text-xs font-sans font-semibold text-stone-900 dark:text-white tracking-tight">
+              <h5 className="text-xs font-sans font-semibold text-foreground tracking-tight">
                 {ins.title}
               </h5>
-              <p className="text-[11.5px] leading-relaxed text-stone-600 dark:text-zinc-300 mt-1 font-sans">
+              <p className="text-[11.5px] leading-relaxed text-muted-foreground mt-1 font-sans">
                 {ins.description}
               </p>
             </div>
@@ -142,44 +148,44 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
 
   return (
     <div
-      className={`w-full rounded-2xl border border-stone-300 bg-[#FAF8F5] text-stone-900 dark:border-slate-800 dark:bg-[#07080a] dark:text-slate-100 overflow-hidden shadow-sm dark:shadow-none ${
-        ex.isFullscreen ? "fixed inset-0 z-50 rounded-none p-4 bg-[#FAF8F5] dark:bg-[#07080a] overflow-y-auto" : ""
+      className={`w-full rounded-lg border border-border bg-card text-foreground overflow-hidden ${
+        ex.isFullscreen ? "fixed inset-0 z-50 rounded-none p-4 bg-card overflow-y-auto" : ""
       }`}
     >
-      <div className="px-3.5 sm:px-5 py-3 border-b border-stone-200 bg-[#FAF8F5] dark:border-slate-800 dark:bg-[#0c0d12] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="px-3.5 sm:px-5 py-3 border-b border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 w-full sm:w-auto">
-          <div className="h-9 w-9 rounded-xl bg-stone-200 border border-stone-300 dark:bg-slate-800 dark:border-slate-700/80 flex items-center justify-center text-stone-700 dark:text-zinc-300 shrink-0">
+          <div className="h-9 w-9 rounded-xl bg-secondary border border-border flex items-center justify-center text-foreground shrink-0">
             <Sliders className="h-4 w-4" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-semibold tracking-tight text-stone-900 dark:text-white truncate">
+              <span className="text-sm font-semibold tracking-tight text-foreground truncate">
                 Interactive Visual Analytics
               </span>
             </div>
 
-            <div className="flex items-center gap-2 mt-0.5 text-xs text-stone-600 dark:text-slate-400">
+            <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
               {allowDatasetSwitching && ex.availableDatasets.length > 1 ? (
                 <div className="flex items-center gap-1.5">
-                  <Database className="h-3.5 w-3.5 text-stone-500 dark:text-slate-400" />
+                  <Database className="h-3.5 w-3.5 text-muted-foreground" />
                   <select
                     id="dataset-select"
                     aria-label="Select dataset to explore"
                     value={ex.selectedTaskId}
                     onChange={(e) => ex.selectDataset(e.target.value)}
-                    className="bg-white border border-stone-300 text-xs rounded px-2 py-0.5 text-stone-900 focus:outline-none focus:border-[#800000]/50 dark:bg-[#121215] dark:border-slate-700 dark:text-slate-200 dark:focus:border-white/40 font-mono max-w-[180px] xs:max-w-[240px] sm:max-w-xs truncate shadow-2xs"
+                    className="max-w-[180px] truncate rounded border border-input bg-card px-2 py-1 text-xs text-foreground sm:max-w-xs"
                   >
                     {ex.availableDatasets.map((d) => (
                       <option key={d.task_id} value={d.task_id}>
-                        {d.filename} ({d.rows !== undefined && Number.isFinite(d.rows) ? d.rows.toLocaleString() : d.rows || 0} rows)
+                        {d.filename}{d.rows != null && Number.isFinite(d.rows) ? ` (${d.rows.toLocaleString()} rows)` : ""}
                       </option>
                     ))}
                   </select>
                 </div>
               ) : (
                 <div className="flex items-center gap-2 font-mono">
-                  <Database className="h-3.5 w-3.5 text-stone-500 dark:text-slate-400" />
-                  <span className="text-stone-800 dark:text-slate-200 font-medium">{displayName}</span>
+                  <Database className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="text-foreground font-medium">{displayName}</span>
                   {activeRowsCount !== undefined && activeRowsCount !== null && (
                     <span>• {Number.isFinite(activeRowsCount) ? activeRowsCount.toLocaleString() : activeRowsCount} rows</span>
                   )}
@@ -193,7 +199,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
           {ex.filters.length > 0 && (
             <Badge
               variant="outline"
-              className="bg-sky-500/10 text-sky-700 border-sky-300 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/30 text-xs px-2 py-0.5 rounded-lg font-mono"
+              className="bg-brand/10 text-brand border-brand/40 text-xs px-2 py-0.5 rounded-lg font-mono"
             >
               {ex.filters.length} Filter{ex.filters.length > 1 ? "s" : ""}
             </Badge>
@@ -203,8 +209,9 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             size="sm"
             variant="outline"
             onClick={() => void ex.executeQuery(undefined, true)}
-            disabled={ex.executing || ex.loadingSchema}
-            className="h-8 rounded-lg border-stone-300 bg-white hover:bg-stone-100 text-xs text-stone-800 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:text-slate-200 gap-1.5 shadow-2xs cursor-pointer"
+            disabled={!ex.selectedTaskId || ex.executing || ex.loadingSchema || ex.schemaError}
+            aria-label="Refresh query"
+            className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${ex.executing ? "animate-spin" : ""}`} />
             <span className="hidden sm:inline">Refresh</span>
@@ -215,10 +222,10 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             variant="outline"
             onClick={() => void ex.handleCopyChartImage()}
             disabled={!ex.queryResult}
-            className="h-8 rounded-lg border-stone-300 bg-white hover:bg-stone-100 text-xs text-stone-800 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:text-slate-200 gap-1.5 shadow-2xs cursor-pointer"
+            className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
             title="Copy chart image to clipboard"
           >
-            {ex.copiedChart ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {ex.copiedChart ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">{ex.copiedChart ? "Copied" : "Copy"}</span>
           </Button>
 
@@ -227,7 +234,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             variant="outline"
             onClick={ex.handleExportChart}
             disabled={!ex.queryResult}
-            className="h-8 rounded-lg border-stone-300 bg-white hover:bg-stone-100 text-xs text-stone-800 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:text-slate-200 gap-1.5 shadow-2xs cursor-pointer"
+            className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
             title="Export chart as PNG"
           >
             <Download className="h-3.5 w-3.5" />
@@ -239,10 +246,10 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             variant="outline"
             onClick={ex.handleExportCsv}
             disabled={!ex.queryResult}
-            className="h-8 rounded-lg border-stone-300 bg-white hover:bg-stone-100 text-xs text-stone-800 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:bg-slate-700 dark:text-slate-200 gap-1.5 shadow-2xs cursor-pointer"
+            className="h-8 rounded-lg border-border bg-card hover:bg-accent text-xs text-foreground gap-1.5 cursor-pointer"
             title="Export grouped data to CSV"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-success" />
             <span className="hidden sm:inline">CSV</span>
           </Button>
 
@@ -250,7 +257,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             size="sm"
             variant="ghost"
             onClick={() => ex.setIsFullscreen(!ex.isFullscreen)}
-            className="h-8 w-8 p-0 rounded-lg text-stone-600 hover:text-stone-950 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+            className="h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
             title={ex.isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
           >
             {ex.isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -258,30 +265,42 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
         </div>
       </div>
 
-      <div className="lg:hidden px-3.5 py-2.5 bg-[#FAF8F5] border-b border-stone-200 dark:bg-[#0a0b10] dark:border-slate-800/80 flex items-center justify-center">
-        <div className="grid grid-cols-2 p-1 rounded-xl bg-stone-200/80 border border-stone-300 dark:bg-black/50 dark:border-white/10 w-full max-w-sm">
+      {ex.schemaError ? (
+        <div className="space-y-3 p-4 sm:p-6" role="alert">
+          <h3 className="font-semibold">This dataset could not be opened</h3>
+          <p className="text-sm text-muted-foreground">The audit may have expired. Choose another dataset or run a new audit.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" onClick={ex.retrySchema}>Try again</Button>
+            <Link className="editorial-link" to="/workspace">Open workspace</Link>
+          </div>
+        </div>
+      ) : <>
+      <div className="lg:hidden px-3.5 py-2.5 bg-card border-b border-border flex items-center justify-center">
+        <div className="grid grid-cols-2 p-1 rounded-xl bg-secondary border border-border w-full max-w-sm">
           <button
             type="button"
+            aria-pressed={ex.mobileTab === "chart"}
             onClick={() => ex.setMobileTab("chart")}
             className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-medium transition cursor-pointer ${
               ex.mobileTab === "chart"
-                ? "bg-[#800000] text-white border border-[#800000] shadow-xs font-semibold dark:bg-white dark:text-zinc-950 dark:border-white"
-                : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                ? "bg-primary text-primary-foreground border border-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <BarChart3 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <BarChart3 className="h-3.5 w-3.5 text-success" />
             <span>Chart &amp; Visuals</span>
           </button>
           <button
             type="button"
+            aria-pressed={ex.mobileTab === "controls"}
             onClick={() => ex.setMobileTab("controls")}
             className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-medium transition cursor-pointer ${
               ex.mobileTab === "controls"
-                ? "bg-[#800000] text-white border border-[#800000] shadow-xs font-semibold dark:bg-white dark:text-zinc-950 dark:border-white"
-                : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                ? "bg-primary text-primary-foreground border border-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Sliders className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+            <Sliders className="h-3.5 w-3.5 text-warning" />
             <span>Query Controls</span>
           </button>
         </div>
@@ -327,7 +346,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
         />
 
         <div
-          className={`lg:col-span-8 p-3.5 sm:p-6 flex flex-col justify-between space-y-4 sm:space-y-6 bg-stone-50/70 dark:bg-[#07080a] ${
+          className={`lg:col-span-8 p-3.5 sm:p-6 flex flex-col justify-between space-y-4 sm:space-y-6 bg-muted ${
             ex.mobileTab === "chart" ? "flex" : "hidden lg:flex"
           }`}
         >
@@ -344,16 +363,16 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             <ExploreObservationsStrip insights={ex.queryResult.smart_insights} />
           )}
 
-          <div className="flex-1 min-h-[400px] sm:min-h-[480px] rounded-xl border border-stone-200/90 bg-white/95 dark:border-white/10 dark:bg-[#0c0d12] p-3.5 sm:p-5 flex flex-col relative shadow-2xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-200 dark:border-white/10 mb-3">
-              <div className="flex items-center gap-1 bg-stone-100 dark:bg-[#14151c] p-0.5 rounded-lg border border-stone-200/80 dark:border-white/10">
+          <div className="flex-1 min-h-[400px] sm:min-h-[480px] rounded-xl border border-border bg-muted p-3.5 sm:p-5 flex flex-col relative">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border mb-3">
+              <div className="flex items-center gap-1 bg-muted p-0.5 rounded-lg border border-border">
                 <button
                   type="button"
                   onClick={() => ex.setViewMode("chart")}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
                     ex.viewMode === "chart"
-                      ? "bg-[#800000] text-white shadow-xs font-semibold dark:bg-white dark:text-zinc-950"
-                      : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white"
+                      ? "bg-primary text-primary-foreground font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   <BarChart3 className="h-3.5 w-3.5" />
@@ -364,13 +383,13 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
                   onClick={() => ex.setViewMode("data")}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
                     ex.viewMode === "data"
-                      ? "bg-[#800000] text-white shadow-xs font-semibold dark:bg-white dark:text-zinc-950"
-                      : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white"
+                      ? "bg-primary text-primary-foreground font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   <Table2 className="h-3.5 w-3.5" />
                   <span>Aggregated Data</span>
-                  <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/15 tabular-nums">
+                  <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-muted tabular-nums">
                     {ex.queryResult?.records?.length ?? 0}
                   </span>
                 </button>
@@ -382,7 +401,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
                     size="sm"
                     variant="outline"
                     onClick={() => ex.setChartType(ex.chartType === "echarts_bar" ? "echarts_horizontal_bar" : "echarts_bar")}
-                    className="h-7 px-2 rounded-lg text-[11px] gap-1 border-stone-200 bg-white hover:bg-stone-50 dark:border-white/10 dark:bg-[#14151c] dark:hover:bg-white/[0.08] cursor-pointer"
+                    className="h-7 px-2 rounded-lg text-[11px] gap-1 border-border bg-card hover:bg-accent cursor-pointer"
                     title="Toggle Vertical Column vs Horizontal Ranking"
                   >
                     {ex.chartType === "echarts_bar" ? <AlignLeft className="h-3 w-3" /> : <BarChart3 className="h-3 w-3" />}
@@ -390,38 +409,41 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
                   </Button>
                 )}
 
-                <div className="text-xs text-stone-600 dark:text-zinc-400 font-mono truncate hidden md:inline">
+                <div className="text-xs text-muted-foreground font-mono truncate hidden md:inline">
                   {ex.queryResult?.metric_label} by {ex.dimension}
-                  {ex.timeGrain && <span className="text-sky-600 dark:text-sky-400 ml-1">({ex.timeGrain})</span>}
+                  {ex.timeGrain && <span className="text-brand ml-1">({ex.timeGrain})</span>}
                 </div>
               </div>
             </div>
 
             {ex.executing && (
-              <div className="absolute inset-0 bg-white/80 dark:bg-[#07080a]/80 backdrop-blur-xs flex flex-col items-center justify-center z-20 gap-2 rounded-2xl">
-                <Loader2 className="h-6 w-6 animate-spin text-stone-700 dark:text-zinc-300" />
-                <span className="text-xs font-mono text-stone-600 dark:text-zinc-400">Computing visual analytics...</span>
+              <div className="absolute inset-0 bg-muted flex flex-col items-center justify-center z-20 gap-2 rounded-lg">
+                <Loader2 className="h-6 w-6 animate-spin text-foreground" />
+                <span className="text-xs font-mono text-muted-foreground">Computing visual analytics...</span>
               </div>
             )}
 
             {showChartCanvas && ex.queryResult?.echarts_option && (
               <div className="flex-1 w-full min-h-[420px]">
-                <NativeEChartsView
-                  option={ex.queryResult.echarts_option}
-                  onChartClick={ex.handleChartClick}
-                  chartRef={ex.nativeChartInstanceRef}
-                  height={ex.isFullscreen ? "72vh" : "480px"}
-                />
+                <Suspense fallback={<p role="status" className="min-h-[420px] p-4 text-sm text-muted-foreground">Loading chart…</p>}>
+                  <NativeEChartsView
+                    option={ex.queryResult.echarts_option}
+                    paletteId={ex.colorPalette}
+                    onChartClick={ex.handleChartClick}
+                    chartRef={ex.nativeChartInstanceRef}
+                    height={ex.isFullscreen ? "72vh" : "480px"}
+                  />
+                </Suspense>
               </div>
             )}
 
             {showChartCanvas && !hasChartData && !ex.executing && (
-              <div className="flex-1 w-full min-h-[420px] flex flex-col items-center justify-center p-8 text-center border border-dashed border-stone-300 dark:border-white/10 rounded-2xl bg-stone-100/50 dark:bg-white/[0.02]">
-                <div className="h-12 w-12 rounded-2xl bg-stone-200 dark:bg-white/10 border border-stone-300 dark:border-white/10 flex items-center justify-center text-stone-500 dark:text-zinc-400 mb-3">
-                  <BarChart3 className="h-6 w-6 text-stone-500 dark:text-zinc-400" />
+              <div className="flex-1 w-full min-h-[420px] flex flex-col items-center justify-center p-8 text-center border border-dashed border-border rounded-lg bg-muted">
+                <div className="h-12 w-12 rounded-lg bg-secondary border border-border flex items-center justify-center text-muted-foreground mb-3">
+                  <BarChart3 className="h-6 w-6 text-muted-foreground" />
                 </div>
-                <h3 className="text-sm font-semibold text-stone-900 dark:text-white">No Visual Data Available</h3>
-                <p className="text-xs text-stone-600 dark:text-zinc-400 max-w-sm mt-1">
+                <h3 className="text-sm font-semibold text-foreground">No Visual Data Available</h3>
+                <p className="text-xs text-muted-foreground max-w-sm mt-1">
                   No data records matched the selected dimension and metric filters. Try adjusting your dimension, metric, or filters on the left panel.
                 </p>
               </div>
@@ -436,6 +458,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
                 tableSearch={ex.tableSearch}
                 onSearchChange={ex.setTableSearch}
                 tableSortCol={ex.tableSortCol}
+                tableSortDir={ex.tableSortDir}
                 onSortClick={ex.handleSortClick}
                 tablePage={ex.tablePage}
                 onPageChange={ex.setTablePage}
@@ -455,12 +478,13 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
             )}
           </div>
 
-          <div className="flex items-center justify-between text-xs text-stone-600 dark:text-slate-400 pt-2 border-t border-stone-200 dark:border-slate-800/80 font-mono">
+          <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border font-mono">
             <span>{ex.queryResult?.total_groups !== undefined ? `${ex.queryResult.total_groups.toLocaleString()} groups computed` : "Ready"}</span>
             <span>{ex.queryResult?.records?.length ? `Displaying top ${ex.queryResult.records.length} records` : ""}</span>
           </div>
         </div>
       </div>
+      </>}
     </div>
   );
 };

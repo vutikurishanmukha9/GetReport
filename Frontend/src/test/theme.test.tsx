@@ -25,15 +25,15 @@ describe("Theme System & useTheme", () => {
       metaThemeColor.setAttribute("name", "theme-color");
       document.head.appendChild(metaThemeColor);
     }
-    metaThemeColor.setAttribute("content", "#07080a");
+    metaThemeColor.setAttribute("content", "#141414");
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("defaults to dark when localStorage is empty", () => {
-    expect(getInitialTheme()).toBe("dark");
+  it("defaults to light when localStorage is empty", () => {
+    expect(getInitialTheme()).toBe("light");
   });
 
   it("reads stored light theme from localStorage", () => {
@@ -58,7 +58,7 @@ describe("Theme System & useTheme", () => {
     expect(metaColorScheme?.getAttribute("content")).toBe("light");
 
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-    expect(metaThemeColor?.getAttribute("content")).toBe("#F5F2EB");
+    expect(metaThemeColor?.getAttribute("content")).toBe("#FAFAF8");
   });
 
   it("applies dark theme correctly to DOM and meta tags", () => {
@@ -73,7 +73,7 @@ describe("Theme System & useTheme", () => {
     expect(metaColorScheme?.getAttribute("content")).toBe("dark");
 
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-    expect(metaThemeColor?.getAttribute("content")).toBe("#07080a");
+    expect(metaThemeColor?.getAttribute("content")).toBe("#141414");
   });
 
   it("renders ThemeToggle with accessible attributes and toggles theme on click", () => {
@@ -105,24 +105,9 @@ describe("Theme System & useTheme", () => {
     expect(toggleButton).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("generates maroon button classes for primary, launch, and hero variants in light mode", () => {
-    const defaultClasses = buttonVariants({ variant: "default" });
-    expect(defaultClasses).toContain("bg-[#800000]");
-    expect(defaultClasses).toContain("text-white");
-    expect(defaultClasses).toContain("dark:bg-white");
-
-    const launchClasses = buttonVariants({ variant: "launch" });
-    expect(launchClasses).toContain("bg-[#800000]");
-    expect(launchClasses).toContain("text-white");
-    expect(launchClasses).toContain("dark:bg-white");
-
-    const heroClasses = buttonVariants({ variant: "hero" });
-    expect(heroClasses).toContain("bg-[#800000]");
-    expect(heroClasses).toContain("text-white");
-    expect(heroClasses).toContain("dark:bg-white");
-
-    const primaryClasses = buttonVariants({ variant: "primary" });
-    expect(primaryClasses).toContain("bg-[#800000]");
-    expect(primaryClasses).toContain("text-white");
+  it.each(["default", "launch", "hero", "primary"] as const)("uses theme tokens for the %s button", (variant) => {
+    const classes = buttonVariants({ variant });
+    expect(classes).toContain("bg-primary");
+    expect(classes).toContain("text-primary-foreground");
   });
 });

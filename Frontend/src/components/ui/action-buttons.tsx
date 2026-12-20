@@ -26,21 +26,15 @@ export interface SaveAllButtonProps extends React.ButtonHTMLAttributes<HTMLButto
 }
 
 const SAVE_ALL_SIZE_CLASSES = {
-  sm: "h-8 px-3 text-xs rounded-full gap-2",
-  default: "h-9 px-3.5 text-xs sm:text-[13px] rounded-full gap-2.5",
-  lg: "h-10.5 px-4.5 text-sm rounded-full gap-3 font-semibold",
+  sm: "h-8 px-3 text-xs rounded-md gap-2",
+  default: "h-9 px-3.5 text-xs sm:text-[13px] rounded-md gap-2",
+  lg: "h-10.5 px-4.5 text-sm rounded-md gap-3 font-semibold",
 } as const;
 
 const SAVE_ALL_ICON_SIZES = {
   sm: "w-3.5 h-3.5",
   default: "w-4 h-4",
   lg: "w-4.5 h-4.5",
-} as const;
-
-const SAVE_ALL_POD_SIZES = {
-  sm: "w-5 h-5 rounded-full",
-  default: "w-6 h-6 rounded-full",
-  lg: "w-7 h-7 rounded-full",
 } as const;
 
 function SaveAllStateIcon({
@@ -87,44 +81,27 @@ export const SaveAllButton = React.forwardRef<HTMLButtonElement, SaveAllButtonPr
         whileTap={isInteractive ? { scale: 0.97 } : undefined}
         transition={{ type: "spring", stiffness: 400, damping: 25 }}
         className={cn(
-          "save-all-btn group relative inline-flex items-center justify-center font-medium select-none cursor-pointer overflow-hidden isolate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#800000] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-all duration-200",
+          "save-all-btn group relative inline-flex items-center justify-center font-medium select-none cursor-pointer overflow-hidden isolate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-all duration-200",
           SAVE_ALL_SIZE_CLASSES[size],
           isDisabled
-            ? "bg-stone-200 text-stone-400 border border-stone-300 dark:bg-white/[0.03] dark:text-zinc-500 dark:border-white/5 cursor-not-allowed opacity-50 shadow-none"
-            : "bg-[#800000] hover:bg-[#6b0000] text-white border border-[#800000] shadow-sm dark:bg-emerald-600 dark:hover:bg-emerald-500 dark:text-white dark:border-emerald-500/80",
+            ? "bg-secondary text-muted-foreground border border-border cursor-not-allowed"
+            : "bg-primary hover:bg-primary/90 text-primary-foreground border border-primary",
           className
         )}
         // SAFETY: motion.button props forwarding from HTMLButtonElement props
         {...(props as any)}
       >
-        {isInteractive && (
-          <span className="pointer-events-none absolute -inset-full w-[200%] h-[200%] -skew-x-12 bg-gradient-to-r from-transparent via-white/[0.15] to-transparent group-hover:translate-x-full transition-transform duration-700 ease-out" />
-        )}
-
-        {!isDisabled && (
-          <span className="pointer-events-none absolute inset-0 bg-white/[0.08] dark:bg-white/[0.12] opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-        )}
-
-        <span
-          className={cn(
-            "save-all-icon-pod relative z-10 flex items-center justify-center shrink-0 transition-all duration-200",
-            SAVE_ALL_POD_SIZES[size],
-            isDisabled
-              ? "bg-stone-300/60 text-stone-500 dark:bg-white/5 dark:text-zinc-600"
-              : "bg-white/20 text-white group-hover:bg-white group-hover:text-[#800000] dark:bg-black/25 dark:text-white dark:group-hover:bg-white dark:group-hover:text-emerald-700"
-          )}
-        >
+        <span className="flex shrink-0 items-center justify-center" aria-hidden="true">
           <SaveAllStateIcon loading={loading} completed={completed} iconClass={SAVE_ALL_ICON_SIZES[size]} />
         </span>
 
-        <span className="save-all-label relative z-10 font-sans tracking-tight font-semibold text-white">
+        <span className="save-all-label font-sans font-semibold">
           {displayLabel}
         </span>
 
         {!isDisabled && Boolean(count) && count! > 0 && (
-          <span className="save-all-badge relative z-10 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-white text-[#800000] border border-white/80 dark:bg-black/40 dark:text-emerald-200 dark:border-emerald-400/40 shadow-xs">
-            <span className="save-all-dot w-1.5 h-1.5 rounded-full bg-[#800000] dark:bg-emerald-400 shrink-0" />
-            <span className="save-all-count tabular-nums font-bold">+{count}</span>
+          <span className="rounded-sm bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums">
+            {count}
           </span>
         )}
       </m.button>
@@ -161,24 +138,24 @@ const DELETE_SIZE_CLASSES = {
 const DELETE_VARIANT_STYLES = {
   danger: {
     confirming:
-      "bg-rose-600 text-white border-rose-400 shadow-[0_0_25px_rgba(244,63,94,0.5),inset_0_1px_0_rgba(255,255,255,0.3)]",
+      "bg-destructive text-destructive-foreground border-destructive/40",
     idle:
-      "bg-stone-200/80 hover:bg-stone-300 text-stone-700 hover:text-stone-900 border-stone-300 hover:border-stone-400 dark:bg-zinc-900/60 dark:hover:bg-zinc-800/80 dark:text-zinc-300 dark:hover:text-white dark:border-zinc-800 dark:hover:border-zinc-700 shadow-sm",
+      "bg-secondary hover:bg-accent text-foreground hover:text-foreground border-border hover:border-border",
   },
   ghost: {
-    confirming: "bg-rose-600 text-white border border-rose-500",
+    confirming: "bg-destructive text-destructive-foreground border border-destructive/40",
     idle:
-      "bg-transparent hover:bg-rose-500/10 text-stone-600 hover:text-rose-700 dark:text-muted-foreground dark:hover:text-rose-200 border-transparent",
+      "bg-transparent hover:bg-destructive/10 text-muted-foreground hover:text-destructive border-transparent",
   },
   outline: {
-    confirming: "bg-rose-600 text-white border-rose-500 shadow-sm",
+    confirming: "bg-destructive text-destructive-foreground border-destructive/40",
     idle:
-      "border border-stone-300 dark:border-white/12 bg-stone-100 hover:bg-rose-100 text-stone-700 hover:text-rose-700 dark:bg-zinc-900/60 dark:hover:bg-rose-500/10 dark:text-zinc-200 dark:hover:text-rose-200",
+      "border border-border bg-muted hover:bg-destructive/10 text-foreground hover:text-destructive dark:hover:bg-destructive/10",
   },
   solid: {
-    confirming: "bg-rose-600 text-white border-rose-400",
+    confirming: "bg-destructive text-destructive-foreground border-destructive/40",
     idle:
-      "bg-rose-100 hover:bg-rose-600 text-rose-800 hover:text-white border border-rose-300 dark:bg-rose-500/15 dark:hover:bg-rose-500 dark:text-rose-300 dark:hover:text-white dark:border-rose-500/30",
+      "bg-destructive hover:bg-destructive text-destructive hover:text-foreground border border-destructive/40 dark:bg-destructive/15",
   },
 } as const;
 
@@ -205,9 +182,9 @@ function DeleteButtonInner({
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -3 }}
         transition={{ duration: 0.15 }}
-        className="inline-flex items-center gap-1.5 font-semibold text-white tracking-tight"
+        className="inline-flex items-center gap-1.5 font-semibold tracking-tight"
       >
-        <AlertTriangle className="w-3.5 h-3.5 text-white animate-bounce shrink-0" />
+        <AlertTriangle className="w-3.5 h-3.5 motion-safe:animate-bounce shrink-0" />
         <span>{confirmLabel}</span>
       </m.span>
     );
@@ -226,11 +203,11 @@ function DeleteButtonInner({
         className={cn(
           "relative flex items-center justify-center shrink-0 transition-colors",
           size !== "icon" &&
-            "w-6 h-6 rounded-full bg-stone-300/80 border border-stone-400/50 text-stone-700 group-hover:text-stone-900 dark:bg-zinc-800/80 dark:border-zinc-700/60 dark:text-zinc-400 dark:group-hover:text-zinc-200"
+            "w-6 h-6 rounded-full bg-secondary border border-border text-foreground group-hover:text-foreground"
         )}
       >
         {loading ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-destructive" />
         ) : (
           <div className="relative w-3.5 h-3.5 flex flex-col items-center justify-center">
             <svg
@@ -257,7 +234,7 @@ function DeleteButtonInner({
       {size !== "icon" && <span className="font-sans tracking-tight font-semibold">{label}</span>}
 
       {Boolean(count) && count! > 0 && (
-        <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-stone-300/80 text-stone-700 group-hover:bg-rose-100 group-hover:text-rose-800 dark:bg-white/[0.08] dark:text-zinc-400 dark:group-hover:bg-rose-500/20 dark:group-hover:text-rose-200 transition-colors">
+        <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-secondary text-foreground group-hover:bg-destructive/10 group-hover:text-destructive dark:group-hover:bg-destructive/20 transition-colors">
           {count}
         </span>
       )}
@@ -332,7 +309,7 @@ export const AnimatedDeleteButton = React.forwardRef<HTMLButtonElement, Animated
         whileTap={isInteractive ? { scale: 0.97 } : undefined}
         transition={{ type: "spring", stiffness: 400, damping: 25 }}
         className={cn(
-          "group relative inline-flex items-center justify-center font-medium select-none cursor-pointer overflow-hidden isolate border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          "group relative inline-flex items-center justify-center font-medium select-none cursor-pointer overflow-hidden isolate border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           DELETE_SIZE_CLASSES[size],
           variantClass,
           isDisabled && "opacity-50 cursor-not-allowed pointer-events-none",
@@ -341,10 +318,6 @@ export const AnimatedDeleteButton = React.forwardRef<HTMLButtonElement, Animated
         // SAFETY: motion.button props forwarding from HTMLButtonElement props
         {...(props as any)}
       >
-        {isInteractive && variant === "danger" && !isConfirming && (
-          <span className="pointer-events-none absolute -inset-full w-[200%] h-[200%] -skew-x-12 bg-gradient-to-r from-transparent via-rose-500/[0.08] to-transparent group-hover:translate-x-full transition-transform duration-700 ease-out" />
-        )}
-
         <AnimatePresence mode="wait">
           <DeleteButtonInner
             isConfirming={isConfirming}
@@ -389,24 +362,17 @@ export const TactileRowAction = React.forwardRef<HTMLButtonElement, TactileRowAc
         whileTap={!disabled && !isBusy ? { scale: 0.95 } : undefined}
         transition={{ type: "spring", stiffness: 450, damping: 25 }}
         className={cn(
-          "group/row-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold tracking-tight transition-all duration-150 cursor-pointer select-none border",
+          "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors duration-150 cursor-pointer select-none",
           isApprove
-            ? "bg-emerald-100/90 hover:bg-emerald-600 text-emerald-900 hover:text-white border-emerald-300 hover:border-emerald-600 shadow-xs dark:bg-emerald-500/15 dark:hover:bg-emerald-500 dark:text-emerald-300 dark:hover:text-zinc-950 dark:border-emerald-500/35 dark:hover:border-emerald-400 dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.18)]"
-            : "bg-stone-200/90 hover:bg-rose-600 text-stone-700 hover:text-white border-stone-300 hover:border-rose-600 shadow-xs dark:bg-zinc-900/90 dark:hover:bg-rose-500 dark:text-zinc-300 dark:hover:text-white dark:border-white/10 dark:hover:border-rose-400 dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)]",
+            ? "border-success/40 bg-success/10 text-success hover:bg-success/20"
+            : "border-border bg-card text-foreground hover:bg-destructive/10 hover:text-destructive",
           (disabled || isBusy) && "opacity-50 pointer-events-none cursor-not-allowed",
           className
         )}
         // SAFETY: motion.button props forwarding from HTMLButtonElement props
         {...(props as any)}
       >
-        <span
-          className={cn(
-            "w-4 h-4 rounded-md flex items-center justify-center transition-colors shrink-0",
-            isApprove
-              ? "bg-emerald-200 text-emerald-800 group-hover/row-btn:bg-white/20 group-hover/row-btn:text-white dark:bg-emerald-500/25 dark:text-emerald-300 dark:group-hover/row-btn:bg-zinc-950/20 dark:group-hover/row-btn:text-zinc-950"
-              : "bg-stone-300 text-stone-700 group-hover/row-btn:bg-white/20 group-hover/row-btn:text-white dark:bg-white/[0.06] dark:text-zinc-400 dark:group-hover/row-btn:bg-zinc-950/20 dark:group-hover/row-btn:text-white"
-          )}
-        >
+        <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
           {isBusy ? (
             <Loader2 className="w-3 h-3 animate-spin" />
           ) : isApprove ? (
@@ -462,21 +428,16 @@ export const ShimmerActionButton = React.forwardRef<HTMLButtonElement, ShimmerAc
         whileTap={!isDisabled && !reduceMotion ? { scale: 0.98 } : undefined}
         transition={{ type: "spring", stiffness: 400, damping: 25 }}
         className={cn(
-          "group relative inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-bold text-white dark:text-zinc-950 select-none cursor-pointer overflow-hidden isolate shadow-md dark:shadow-[0_4px_20px_-4px_rgba(255,255,255,0.3),inset_0_1px_1px_rgba(255,255,255,0.9)] bg-[#800000] hover:bg-[#6b0000] active:bg-[#570000] border border-[#800000] dark:bg-white dark:hover:bg-zinc-100 dark:border-white transition-all duration-200",
+          "group relative inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-bold text-primary-foreground select-none cursor-pointer overflow-hidden isolate bg-primary hover:bg-primary/90 active:bg-primary border border-primary transition-all duration-200",
           isDisabled && "opacity-50 cursor-not-allowed pointer-events-none",
           className
         )}
         // SAFETY: motion.button props forwarding from HTMLButtonElement props
         {...(props as any)}
       >
-        {/* Shimmer Light Reflection Sweep */}
-        {!isDisabled && !reduceMotion && (
-          <span className="pointer-events-none absolute -inset-full w-[200%] h-[200%] -skew-x-12 bg-gradient-to-r from-transparent via-white/20 dark:via-black/10 to-transparent group-hover:translate-x-full transition-transform duration-1000 ease-out" />
-        )}
-
         {/* Leading Icon Pod */}
         {loading ? (
-          <Loader2 className="w-4 h-4 animate-spin text-white dark:text-zinc-950 shrink-0" />
+          <Loader2 className="w-4 h-4 animate-spin text-foreground shrink-0" />
         ) : icon ? (
           <span className="shrink-0">{icon}</span>
         ) : null}
@@ -491,7 +452,7 @@ export const ShimmerActionButton = React.forwardRef<HTMLButtonElement, ShimmerAc
           </span>
         ) : (
           <span className="relative z-10 shrink-0 transition-transform group-hover:translate-x-1">
-            <ChevronRight className="w-4 h-4 text-white dark:text-zinc-950 stroke-[2.5]" />
+            <ChevronRight className="w-4 h-4 text-foreground stroke-[2.5]" />
           </span>
         )}
       </m.button>
@@ -538,8 +499,8 @@ export const SaveKpiButton = React.forwardRef<HTMLButtonElement, SaveKpiButtonPr
         className={cn(
           "group inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold tracking-tight transition-all duration-200 cursor-pointer select-none border",
           isSaved
-            ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/40 shadow-xs"
-            : "bg-stone-200/80 hover:bg-emerald-100 text-stone-700 hover:text-emerald-800 border-stone-300 hover:border-emerald-400 dark:bg-zinc-900/80 dark:hover:bg-emerald-500/15 dark:text-zinc-300 dark:hover:text-emerald-200 dark:border-white/10 dark:hover:border-emerald-500/40 shadow-xs",
+            ? "bg-success/10 text-success border-success/40 dark:bg-success/20"
+            : "bg-secondary hover:bg-success/10 text-foreground hover:text-success border-border hover:border-success/40 dark:hover:bg-success/15",
           disabled && "opacity-50 cursor-not-allowed pointer-events-none",
           className
         )}
@@ -550,8 +511,8 @@ export const SaveKpiButton = React.forwardRef<HTMLButtonElement, SaveKpiButtonPr
           className={cn(
             "w-4.5 h-4.5 rounded-md flex items-center justify-center transition-colors shrink-0",
             isSaved 
-              ? "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-zinc-950" 
-              : "bg-stone-300 text-stone-700 group-hover:bg-emerald-200 group-hover:text-emerald-800 dark:bg-white/[0.06] dark:text-emerald-400 dark:group-hover:bg-emerald-500/20"
+              ? "bg-success/10 text-success"
+              : "bg-secondary text-foreground group-hover:bg-success/10 group-hover:text-success dark:text-success dark:group-hover:bg-success/20"
           )}
         >
           {isSaved ? <BookmarkCheck className="w-3.5 h-3.5 stroke-[2.5]" /> : <Bookmark className="w-3.5 h-3.5 stroke-[2.2]" />}

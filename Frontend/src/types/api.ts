@@ -219,6 +219,7 @@ export interface GenerateReportRequest {
 // ─── Phase 3: Interactive Cleaning Types ───
 
 export interface QualityIssue {
+  id?: string;
   type:
     | "missing_values"
     | "type_mismatch"
@@ -228,6 +229,7 @@ export interface QualityIssue {
     | "partial_duplicates"
     | "masked_nulls"
     | "dirty_numeric"
+    | "date_text"
     | "constant_column"
     | "text_whitespace"
     | (string & {});
@@ -341,6 +343,7 @@ export interface InspectionResult {
   preview: DataRow[];
   raw_file_path: string;
   stage: "INSPECTION";
+  snowflake_meta?: AnalysisResult["snowflake_meta"];
 }
 
 // ─── Snowflake Integration Types ─────────────────────────────────────────────
@@ -363,10 +366,32 @@ export interface SnowflakeConnectResponse {
   session_id: string;
   account: string;
   user: string;
-  warehouse?: string;
-  database?: string;
-  schema?: string;
+  warehouse?: string | null;
+  database?: string | null;
+  schema?: string | null;
+  role?: string | null;
+  max_extract_bytes: number;
   message: string;
+}
+
+export interface SnowflakeSelection {
+  database: string;
+  schema: string;
+  table: string;
+  columns?: string[];
+  date_column?: string;
+  start_date?: string;
+  end_date?: string;
+  sampled?: boolean;
+}
+
+export interface SnowflakeProfile {
+  name: string;
+  account: string;
+  warehouse?: string | null;
+  database?: string | null;
+  schema?: string | null;
+  role?: string | null;
 }
 
 export interface SnowflakeDatabase {
@@ -385,15 +410,16 @@ export interface SnowflakeObject {
   type: "TABLE" | "VIEW";
   database: string;
   schema: string;
-  row_count?: number;
-  bytes?: number;
+  row_count?: number | null;
+  bytes?: number | null;
   comment?: string;
 }
 
 export interface SnowflakePreviewResponse {
   columns: string[];
   rows: Record<string, PrimitiveValue>[];
-  total_preview_rows: number;
+  total_rows_returned: number;
+  read_access: boolean;
   query: string;
 }
 
@@ -414,13 +440,15 @@ export interface IssueMutationResponse extends IssueLedgerData {
 }
 
 export interface RecentDatasetItem {
+  grade?: string;
+  score?: number;
   task_id: string;
   filename: string;
-  rows: number;
-  columns_count: number;
-  columns: string[];
-  numeric_columns: string[];
-  categorical_columns: string[];
+  rows?: number;
+  columns_count?: number;
+  columns?: string[];
+  numeric_columns?: string[];
+  categorical_columns?: string[];
   created_at: string;
 }
 

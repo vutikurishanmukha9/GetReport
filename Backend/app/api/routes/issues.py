@@ -3,7 +3,7 @@ Issues Route — Issue Ledger CRUD and lifecycle management.
 """
 from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Dict, Any
 from datetime import datetime
 import logging
@@ -16,11 +16,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 class IssueActionRequest(BaseModel):
-    note: str = ""
+    note: str = Field(default="", max_length=500)
 
 class IssueModifyRequest(BaseModel):
-    fix_code: str
-    note: str = ""
+    fix_code: str = Field(..., min_length=1, max_length=2000)
+    note: str = Field(default="", max_length=500)
 
 
 def _recalc_summary(issues: list) -> dict:
@@ -90,7 +90,7 @@ async def approve_issue(request: Request, task_id: str, issue_id: str, body: Iss
             if body and body.note:
                 issue["user_note"] = body.note
             ledger_data["summary"] = _recalc_summary(ledger_data["issues"])
-            await title_task_manager.update_result_async(task_id, job.result)
+            await title_task_manager.update_result_async(task_id, job.result, expected_version=job.version)
             return {**ledger_data, "message": "Issue approved", "issue_id": issue_id}
     
     raise HTTPException(404, "Issue not found")
@@ -113,7 +113,7 @@ async def reject_issue(request: Request, task_id: str, issue_id: str, body: Issu
             if body and body.note:
                 issue["user_note"] = body.note
             ledger_data["summary"] = _recalc_summary(ledger_data["issues"])
-            await title_task_manager.update_result_async(task_id, job.result)
+            await title_task_manager.update_result_async(task_id, job.result, expected_version=job.version)
             return {**ledger_data, "message": "Issue rejected", "issue_id": issue_id}
     
     raise HTTPException(404, "Issue not found")
@@ -136,6 +136,12 @@ async def modify_issue(
     if ledger_data.get("locked"):
         raise HTTPException(400, "Cannot modify issues in a locked ledger")
 
+    from app.services.issue_ledger import validate_remediation_code
+    try:
+        validate_remediation_code(body.fix_code)
+    except Exception as sec_err:
+        raise HTTPException(400, f"Unsafe or invalid fix_code: {sec_err}")
+
     for issue in ledger_data.get("issues", []):
         if issue["id"] == issue_id:
             issue["fix_code"] = body.fix_code
@@ -143,7 +149,7 @@ async def modify_issue(
             if body.note:
                 issue["user_note"] = body.note
             ledger_data["summary"] = _recalc_summary(ledger_data["issues"])
-            await title_task_manager.update_result_async(task_id, job.result)
+            await title_task_manager.update_result_async(task_id, job.result, expected_version=job.version)
             return {**ledger_data, "message": "Issue modified", "issue_id": issue_id, "fix_code": body.fix_code}
 
     raise HTTPException(404, "Issue not found")
@@ -167,7 +173,7 @@ async def approve_all_issues(request: Request, task_id: str, _auth: None = Depen
             count += 1
     
     ledger_data["summary"] = _recalc_summary(ledger_data["issues"])
-    await title_task_manager.update_result_async(task_id, job.result)
+    await title_task_manager.update_result_async(task_id, job.result, expected_version=job.version)
     return {**ledger_data, "message": f"Approved {count} issues", "count": count}
 
 
@@ -189,7 +195,7 @@ async def reject_all_issues(request: Request, task_id: str, _auth: None = Depend
             count += 1
     
     ledger_data["summary"] = _recalc_summary(ledger_data["issues"])
-    await title_task_manager.update_result_async(task_id, job.result)
+    await title_task_manager.update_result_async(task_id, job.result, expected_version=job.version)
     return {**ledger_data, "message": f"Rejected {count} issues", "count": count}
 
 
@@ -208,5 +214,5 @@ async def lock_issues(request: Request, task_id: str, _auth: None = Depends(veri
     ledger_data["locked"] = True
     ledger_data["locked_at"] = datetime.now().isoformat()
     
-    await title_task_manager.update_result_async(task_id, job.result)
+    await title_task_manager.update_result_async(task_id, job.result, expected_version=job.version)
     return {**ledger_data, "message": "Issue ledger locked"}

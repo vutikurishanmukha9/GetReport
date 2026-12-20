@@ -108,6 +108,7 @@ def test_bg01_issue_endpoints_return_ledger_data(monkeypatch):
 
     task_id = str(uuid.uuid4())
     fake_job = SimpleNamespace(
+        version=1,
         task_id=task_id,
         owner_id=None,
         status=TaskStatus.WAITING_FOR_USER,
@@ -401,6 +402,7 @@ def test_bg07_chat_stream_media_type_and_sse_framing(monkeypatch):
 
     task_id = str(uuid.uuid4())
     fake_job = SimpleNamespace(
+        version=1,
         task_id=task_id,
         owner_id=None,
         status=TaskStatus.COMPLETED,
@@ -446,6 +448,8 @@ def test_bg08_pipeline_pii_dq_steps_hiplot_route_and_join_fk(monkeypatch):
     assert pipeline_res.get("data_quality", {}).get("total_tests", 0) > 0
 
     task_id = str(uuid.uuid4())
+    from app.db import init_db
+    init_db()
     monkeypatch.setattr(superset_engine, "resolve_dataset_df", lambda tid: df_pii)
     client = TestClient(app)
     hi_resp = client.get(f"/api/analytics/explore/{task_id}/hiplot")

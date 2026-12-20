@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { useTheme } from "@/hooks/useTheme";
+import { getChartPalette, heatmapPalette, readChartTheme } from "@/lib/chart-theme";
 
 interface EChartsStyleRecord {
   color?: string;
+  shadowBlur?: number;
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: number;
@@ -38,6 +40,9 @@ interface EChartsSeriesDraft {
   avoidLabelOverlap?: boolean;
   labelLine?: { show?: boolean; length?: number; length2?: number; smooth?: number; lineStyle?: EChartsStyleRecord };
   itemStyle?: EChartsStyleRecord;
+  lineStyle?: EChartsStyleRecord;
+  areaStyle?: EChartsStyleRecord;
+  emphasis?: { itemStyle?: EChartsStyleRecord };
 }
 
 interface EChartsDataZoomDraft {
@@ -81,6 +86,10 @@ interface EChartsGridDraft {
 }
 
 interface EChartsOptionDraft {
+  color?: string[];
+  aria?: { enabled: boolean };
+  backgroundColor?: string;
+  animation?: boolean;
   xAxis?: EChartsAxisDraft | EChartsAxisDraft[];
   yAxis?: EChartsAxisDraft | EChartsAxisDraft[];
   tooltip?: EChartsTooltipDraft;
@@ -89,6 +98,13 @@ interface EChartsOptionDraft {
   series?: EChartsSeriesDraft[];
   title?: EChartsTitleDraft;
   dataZoom?: EChartsDataZoomDraft[];
+  visualMap?: { textStyle?: EChartsStyleRecord; inRange?: { color?: string[] } };
+  radar?: {
+    axisName?: EChartsStyleRecord;
+    axisLine?: { lineStyle?: EChartsStyleRecord };
+    splitLine?: { lineStyle?: EChartsStyleRecord };
+    splitArea?: { areaStyle?: { color?: string[] } };
+  };
 }
 
 export interface ChartClickPayload {
@@ -97,23 +113,51 @@ export interface ChartClickPayload {
 
 interface NativeEChartsViewProps {
   option: echarts.EChartsCoreOption;
+  paletteId?: string;
   onChartClick?: (params: ChartClickPayload) => void;
   chartRef?: { current: echarts.ECharts | null };
   height?: string | number;
   className?: string;
 }
 
-function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, isDark: boolean = true): echarts.EChartsCoreOption {
+function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, paletteId?: string): echarts.EChartsCoreOption {
   if (!(opt instanceof Object)) return opt;
   // SAFETY: EChartsCoreOption passed from backend explore responses is a JSON-serializable option object.
   const clone = structuredClone(opt) as EChartsOptionDraft;
 
-  const primaryTextColor = isDark ? "#f4f4f5" : "#18181b";
-  const secondaryTextColor = isDark ? "#a1a1aa" : "#44403c";
-  const axisLabelColor = isDark ? "#d4d4d8" : "#292524";
-  const axisLineColor = isDark ? "rgba(255, 255, 255, 0.15)" : "rgba(0, 0, 0, 0.15)";
-  const splitLineColor = isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.08)";
-  const labelHaloColor = isDark ? "rgba(9, 13, 22, 0.95)" : "rgba(255, 255, 255, 0.95)";
+  const colors = readChartTheme();
+  const palette = getChartPalette(paletteId);
+  const colorMap = new Map(clone.color?.map((color, i) => [color, palette[i % palette.length]]));
+  const seriesStyle = (style: EChartsStyleRecord): EChartsStyleRecord => ({
+    ...style,
+    color: style.color
+      ? colorMap.get(style.color) ?? (style.color.startsWith("rgba(") ? colors.selection : colors.brand)
+      : undefined,
+    shadowBlur: 0,
+  });
+  const primaryTextColor = colors.text;
+  const secondaryTextColor = colors.mutedText;
+  const axisLabelColor = colors.mutedText;
+  const axisLineColor = colors.control;
+  const splitLineColor = colors.line;
+  const labelHaloColor = colors.surface;
+  clone.aria = { enabled: true };
+  clone.color = palette;
+  clone.backgroundColor = "transparent";
+  clone.animation = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (clone.visualMap) {
+    clone.visualMap.textStyle = { ...clone.visualMap.textStyle, color: colors.mutedText };
+    clone.visualMap.inRange = { ...clone.visualMap.inRange, color: heatmapPalette };
+  }
+
+  if (clone.radar) {
+    const radar = clone.radar;
+    radar.axisName = { ...radar.axisName, color: colors.mutedText };
+    radar.axisLine = { ...radar.axisLine, lineStyle: { ...radar.axisLine?.lineStyle, color: colors.control } };
+    radar.splitLine = { ...radar.splitLine, lineStyle: { ...radar.splitLine?.lineStyle, color: colors.line } };
+    radar.splitArea = { ...radar.splitArea, areaStyle: { ...radar.splitArea?.areaStyle, color: [colors.surface, colors.faint] } };
+  }
 
   const sanitizeAxis = (axis: EChartsAxisDraft): EChartsAxisDraft => {
     if (!(axis instanceof Object)) return axis;
@@ -141,14 +185,12 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, isDark: boolean =
   clone.tooltip = {
     confine: true,
     ...origTooltip,
-    backgroundColor: isDark ? "#18181b" : "#ffffff",
-    borderColor: isDark ? "rgba(255, 255, 255, 0.15)" : "rgba(0, 0, 0, 0.12)",
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
     borderWidth: 1,
     padding: [8, 12],
-    textStyle: { fontSize: 12, fontWeight: 500, fontFamily: "inherit", ...origTooltip.textStyle, color: isDark ? "#f4f4f5" : "#18181b" },
-    extraCssText: isDark
-      ? "box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); border-radius: 8px; backdrop-filter: blur(8px);"
-      : "box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.12); border-radius: 8px;",
+    textStyle: { fontSize: 12, fontWeight: 500, fontFamily: "inherit", ...origTooltip.textStyle, color: colors.text },
+    extraCssText: "border-radius: 8px; box-shadow: var(--shadow-overlay);",
   };
 
   if (clone.legend && clone.legend.show !== false) {
@@ -161,8 +203,8 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, isDark: boolean =
       top: "0%",
       type: "scroll",
       pageButtonPosition: "end",
-      pageIconColor: isDark ? "#38bdf8" : "#800000",
-      pageIconInactiveColor: isDark ? "#52525b" : "#a8a29e",
+      pageIconColor: colors.brand,
+      pageIconInactiveColor: colors.mutedText,
       pageIconSize: 11,
       pageTextStyle: { fontSize: 10, fontWeight: 600, ...origLegend.pageTextStyle, color: secondaryTextColor },
       textStyle: { fontSize: 11, fontWeight: 500, fontFamily: "inherit", ...origLegend.textStyle, color: primaryTextColor },
@@ -185,6 +227,12 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, isDark: boolean =
     clone.series = clone.series.map((s: EChartsSeriesDraft) => {
       if (!(s instanceof Object)) return s;
       const cleanSeries: EChartsSeriesDraft = { ...s };
+      if (s.itemStyle) cleanSeries.itemStyle = seriesStyle(s.itemStyle);
+      if (s.lineStyle) cleanSeries.lineStyle = seriesStyle(s.lineStyle);
+      if (s.areaStyle) cleanSeries.areaStyle = seriesStyle(s.areaStyle);
+      if (s.emphasis?.itemStyle) {
+        cleanSeries.emphasis = { ...s.emphasis, itemStyle: seriesStyle(s.emphasis.itemStyle) };
+      }
       if (cleanSeries.label) {
         cleanSeries.label = {
           fontSize: 11.5,
@@ -210,9 +258,9 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, isDark: boolean =
           length2: 12,
           smooth: 0.2,
           ...cleanSeries.labelLine,
-          lineStyle: { width: 1.2, ...cleanSeries.labelLine?.lineStyle, color: isDark ? "rgba(255, 255, 255, 0.45)" : "rgba(15, 23, 42, 0.45)" },
+          lineStyle: { width: 1.2, ...cleanSeries.labelLine?.lineStyle, color: colors.control },
         };
-        cleanSeries.itemStyle = { ...cleanSeries.itemStyle, borderRadius: 3, borderColor: isDark ? "#07080a" : "#ffffff", borderWidth: 2 };
+        cleanSeries.itemStyle = { ...cleanSeries.itemStyle, borderRadius: 3, borderColor: colors.surface, borderWidth: 2 };
       }
       if (cleanSeries.type === "bar") {
         cleanSeries.itemStyle = { ...cleanSeries.itemStyle, borderColor: "transparent", borderWidth: 0 };
@@ -232,8 +280,8 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, isDark: boolean =
     clone.dataZoom = clone.dataZoom.map((dz: EChartsDataZoomDraft) => ({
       ...dz,
       textStyle: { fontSize: 10, fontWeight: 500, ...dz.textStyle, color: secondaryTextColor },
-      borderColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.12)",
-      handleStyle: { color: isDark ? "#38bdf8" : "#800000", borderColor: isDark ? "#0284c7" : "#550000", ...dz.handleStyle },
+      borderColor: colors.line,
+      handleStyle: { ...dz.handleStyle, color: colors.brand, borderColor: colors.brand },
     }));
   }
 
@@ -243,6 +291,7 @@ function sanitizeEChartsOption(opt: echarts.EChartsCoreOption, isDark: boolean =
 
 export const NativeEChartsView: React.FC<NativeEChartsViewProps> = ({
   option,
+  paletteId,
   onChartClick,
   chartRef,
   height = "480px",
@@ -308,7 +357,7 @@ export const NativeEChartsView: React.FC<NativeEChartsViewProps> = ({
     let timer2: ReturnType<typeof setTimeout> | undefined;
 
     if (option && Object.keys(option).length > 0) {
-      const cleanOption = sanitizeEChartsOption(option, effectiveDark);
+      const cleanOption = sanitizeEChartsOption(option, paletteId);
       try {
         instance.clear();
         instance.setOption(cleanOption, { notMerge: true, lazyUpdate: false });
@@ -342,7 +391,7 @@ export const NativeEChartsView: React.FC<NativeEChartsViewProps> = ({
       window.removeEventListener("resize", resizeChart);
       instance.off("click", clickHandler);
     };
-  }, [option, effectiveDark]);
+  }, [option, effectiveDark, paletteId]);
 
   useEffect(() => {
     return () => {

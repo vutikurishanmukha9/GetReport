@@ -14,6 +14,8 @@ import type {
     SnowflakeDatabase,
     SnowflakeSchema,
     SnowflakeObject,
+    SnowflakeProfile,
+    SnowflakeSelection,
     SnowflakePreviewResponse,
     SnowflakeImportResponse,
 } from "@/types/api";
@@ -44,6 +46,48 @@ export interface StatusResponse {
     error?: string | null;
     report_download_url?: string | null;
 }
+
+export interface AuditBatch {
+    batch_id: string;
+    task_ids: string[];
+    tasks: { task_id?: string; filename: string; error?: string }[];
+}
+
+export interface AuditBatchStatus {
+    batch_id: string;
+    tasks: (Omit<StatusResponse, "result" | "report_download_url"> & { filename: string })[];
+}
+
+export interface JoinRelationship {
+    left_file: number;
+    left_key: string;
+    right_file: number;
+    right_key: string;
+    how: "inner" | "left" | "full";
+}
+
+export interface JoinPreview {
+    files: { filename: string; rows: number }[];
+    steps: (JoinRelationship & {
+        left_rows: number;
+        right_rows: number;
+        left_unmatched: number;
+        right_unmatched: number;
+        matched_pairs: number;
+        extra_matches: number;
+        output_rows: number;
+    })[];
+    output_rows: number;
+    output_columns: number;
+}
+
+export interface DatasetHeaders {
+    filename: string;
+    columns: string[];
+    join_columns: string[];
+}
+
+export type UploadProgress = (phase: "uploading" | "processing", percent?: number) => void;
 
 export interface ReportStatusResponse {
     status: "ready" | "generating" | "not_started" | "failed";
@@ -94,7 +138,7 @@ async function fetchClient<T>(endpoint: string, options: RequestInit = {}): Prom
     const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
     const url = `${API_BASE_URL}${cleanEndpoint}`;
     const headers = getAuthHeaders(options.headers);
-    if (!headers.has("Content-Type") && options.body) {
+    if (!headers.has("Content-Type") && options.body && !(options.body instanceof FormData)) {
         headers.set("Content-Type", "application/json");
     }
 
@@ -154,6 +198,38 @@ async function fetchClient<T>(endpoint: string, options: RequestInit = {}): Prom
     }
 
     return response.json();
+}
+
+function datasetForm(files: File[], relationships?: JoinRelationship[]): FormData {
+    const form = new FormData();
+    files.forEach(file => form.append("files", file));
+    if (relationships) form.append("relationships", JSON.stringify(relationships));
+    return form;
+}
+
+function uploadDatasets<T>(path: string, form: FormData, onProgress: UploadProgress): Promise<T> {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.upload.addEventListener("progress", event => {
+            onProgress("uploading", event.lengthComputable ? Math.round(100 * event.loaded / event.total) : undefined);
+        });
+        request.upload.addEventListener("load", () => onProgress("processing"));
+        request.addEventListener("load", () => {
+            if (request.status >= 200 && request.status < 300 && request.response) {
+                resolve(request.response as T);
+            } else {
+                const detail: unknown = request.response?.detail;
+                reject(new Error(typeof detail === "string" ? detail : `Request failed (${request.status}).`));
+            }
+        });
+        request.addEventListener("error", () => reject(new Error("Unable to reach the analysis service.")));
+        request.addEventListener("timeout", () => reject(new Error("The dataset request timed out.")));
+        request.open("POST", `${API_BASE_URL}${path}`);
+        request.responseType = "json";
+        request.timeout = 180_000;
+        getAuthHeaders().forEach((value, name) => request.setRequestHeader(name, value));
+        request.send(form);
+    });
 }
 
 export const api = {
@@ -316,65 +392,22 @@ export const api = {
         return response.blob();
     },
 
-    /**
-     * Upload and join multiple files on a primary key column or asymmetric keys.
-     */
-    uploadJoinedFiles: async (
-        files: File[],
-        joinKey?: string,
-        joinType: string = "inner",
-        leftOn?: string,
-        rightOn?: string,
-        keyMapping?: Record<string, string>
-    ): Promise<{ task_id: string; message: string }> => {
-        const formData = new FormData();
-        files.forEach(f => formData.append("files", f));
-        if (joinKey) formData.append("join_key", joinKey);
-        if (leftOn) formData.append("left_on", leftOn);
-        if (rightOn) formData.append("right_on", rightOn);
-        if (keyMapping) formData.append("key_mapping", JSON.stringify(keyMapping));
-        formData.append("join_type", joinType);
+    uploadAuditBatch: (files: File[], onProgress: UploadProgress): Promise<AuditBatch> =>
+        uploadDatasets("/upload/batch", datasetForm(files), onProgress),
 
-        const response = await fetch(`${API_BASE_URL}/upload/join`, {
-            method: "POST",
-            headers: getAuthHeaders(),
-            body: formData,
-        });
+    getAuditBatch: (batchId: string, signal?: AbortSignal): Promise<AuditBatchStatus> =>
+        fetchClient(`/upload/batch/${encodeURIComponent(batchId)}`, { signal }),
 
-        if (!response.ok) {
-            let errorMessage = `Joined upload failed: ${response.statusText}`;
-            try {
-                const data = await response.json();
-                errorMessage = data.detail || errorMessage;
-            } catch { }
-            throw new Error(errorMessage);
-        }
-        return response.json();
-    },
+    previewJoinedAudit: (files: File[], relationships: JoinRelationship[], onProgress: UploadProgress): Promise<JoinPreview> =>
+        uploadDatasets("/upload/join/preview", datasetForm(files, relationships), onProgress),
 
-    /**
-     * Pre-flight inspection of column headers for staged files.
-     */
-    inspectHeaders: async (files: File[]): Promise<{ files: Array<{ filename: string; columns: string[] }> }> => {
-        const formData = new FormData();
-        files.forEach(f => formData.append("files", f));
+    startJoinedAudit: (files: File[], relationships: JoinRelationship[], onProgress: UploadProgress): Promise<{ task_id: string; message: string }> =>
+        uploadDatasets("/upload/join", datasetForm(files, relationships), onProgress),
 
-        const response = await fetch(`${API_BASE_URL}/upload/inspect-headers`, {
-            method: "POST",
-            headers: getAuthHeaders(),
-            body: formData,
-        });
+    inspectHeaders: (files: File[], signal?: AbortSignal): Promise<{ files: DatasetHeaders[] }> =>
+        fetchClient("/upload/inspect-headers", { method: "POST", body: datasetForm(files), signal }),
 
-        if (!response.ok) {
-            let errorMessage = `Header inspection failed: ${response.statusText}`;
-            try {
-                const data = await response.json();
-                errorMessage = data.detail || errorMessage;
-            } catch { }
-            throw new Error(errorMessage);
-        }
-        return response.json();
-    },
+
 
     /**
      * Download multi-format export (CSV, Parquet, Excel, HTML).
@@ -910,28 +943,56 @@ export const api = {
         });
     },
 
-    previewSnowflakeQuery: (sessionId: string, query: string, limit = 50): Promise<SnowflakePreviewResponse> => {
-        return fetchClient<SnowflakePreviewResponse>("/snowflake/preview", {
+    describeSnowflakeTable: (sessionId: string, selection: SnowflakeSelection) => {
+        return fetchClient<{ columns: string[] }>("/snowflake/columns", {
             method: "POST",
-            body: JSON.stringify({ session_id: sessionId, query, limit }),
+            body: JSON.stringify({ session_id: sessionId, selection }),
         });
     },
 
-    importSnowflakeQuery: (sessionId: string, query: string, datasetName?: string, byteLimit?: number): Promise<SnowflakeImportResponse> => {
+    listSnowflakeProfiles: () => fetchClient<{ profiles: SnowflakeProfile[] }>("/snowflake/profiles"),
+
+    saveSnowflakeProfile: (profile: SnowflakeProfile) =>
+        fetchClient<SnowflakeProfile>("/snowflake/profiles", {
+            method: "PUT",
+            body: JSON.stringify(profile),
+        }),
+
+    deleteSnowflakeProfile: (name: string) =>
+        fetchClient<{ name: string }>(`/snowflake/profiles?name=${encodeURIComponent(name)}`, { method: "DELETE" }),
+
+    previewSnowflakeQuery: (sessionId: string, input: string | SnowflakeSelection, limit = 50): Promise<SnowflakePreviewResponse> => {
+        return fetchClient<SnowflakePreviewResponse>("/snowflake/preview", {
+            method: "POST",
+            body: JSON.stringify({
+                session_id: sessionId, limit,
+                ...(typeof input === "string" ? { query: input } : { selection: input }),
+            }),
+        });
+    },
+
+    importSnowflakeQuery: (sessionId: string, input: string | SnowflakeSelection, datasetName?: string, byteLimit?: number): Promise<SnowflakeImportResponse> => {
         return fetchClient<SnowflakeImportResponse>("/snowflake/import", {
             method: "POST",
             body: JSON.stringify({
                 session_id: sessionId,
-                query,
+                ...(typeof input === "string" ? { query: input } : { selection: input }),
                 dataset_name: datasetName,
                 byte_limit: byteLimit,
             }),
         });
     },
 
-    cancelSnowflakeQuery: (taskId: string): Promise<{ task_id: string; status: string; message: string }> => {
+    getSnowflakeImport: (taskId: string, sessionId: string, signal?: AbortSignal) =>
+        fetchClient<{ task_id: string; status: string; query_id: string | null }>(`/snowflake/imports/${encodeURIComponent(taskId)}`, {
+            headers: { "X-Snowflake-Session-Id": sessionId },
+            signal,
+        }),
+
+    cancelSnowflakeQuery: (taskId: string, sessionId: string): Promise<{ task_id: string; status: string; message: string }> => {
         return fetchClient<{ task_id: string; status: string; message: string }>(`/snowflake/cancel/${encodeURIComponent(taskId)}`, {
             method: "POST",
+            headers: { "X-Snowflake-Session-Id": sessionId },
         });
     },
 

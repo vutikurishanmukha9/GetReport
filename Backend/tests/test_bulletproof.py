@@ -115,3 +115,27 @@ def test_validate_zip_bomb_compression_ratio():
     finally:
         if os.path.exists(tmp_name):
             os.remove(tmp_name)
+
+
+def test_load_dataframe_xlsx_falls_back_to_openpyxl(tmp_path, monkeypatch):
+    openpyxl = pytest.importorskip("openpyxl")
+
+    xlsx_path = tmp_path / "sample.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Order ID", "Amount"])
+    ws.append([1, 42.5])
+    wb.save(xlsx_path)
+
+    real_read_excel = pl.read_excel
+
+    def simulated_read_excel(source, *args, **kwargs):
+        if "engine" not in kwargs:
+            raise ModuleNotFoundError("required package 'fastexcel' not found.")
+        return real_read_excel(source, *args, **kwargs)
+
+    monkeypatch.setattr(pl, "read_excel", simulated_read_excel)
+
+    df = load_dataframe(str(xlsx_path), preserve_values=True)
+    assert df.columns == ["order_id", "amount"]
+    assert df.to_dicts() == [{"order_id": 1, "amount": 42.5}]

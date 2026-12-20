@@ -4,6 +4,7 @@ Ensures zero-drift schema compliance for PyArrow ParquetWriter.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Sequence, Tuple
 import pyarrow as pa
@@ -128,13 +129,24 @@ def normalize_arrow_batch(
     Handles un-stringified nested types when target is pa.string().
     """
     new_arrays: list[pa.Array] = []
+    target_to_raw = {norm: raw for raw, norm in rename_map.items()}
+    batch_col_set = set(batch.schema.names)
 
-    for raw_name, target_field in zip(batch.schema.names, target_schema):
-        raw_array = batch.column(raw_name)
+    for idx, target_field in enumerate(target_schema):
+        raw_name = target_to_raw.get(target_field.name)
+        if raw_name in batch_col_set:
+            raw_array = batch.column(raw_name)
+        elif target_field.name in batch_col_set:
+            raw_array = batch.column(target_field.name)
+        else:
+            raw_array = batch.column(idx)
 
-        # Stringify nested lists or structs if delivered un-stringified
+        # Stringify nested lists or structs safely when target is pa.string()
         if pa.types.is_nested(raw_array.type) and pa.types.is_string(target_field.type):
-            raw_array = pc.cast(raw_array, pa.string())
+            raw_array = pa.array(
+                [json.dumps(val, default=str) if val is not None else None for val in raw_array.to_pylist()],
+                type=pa.string(),
+            )
 
         # Safe cast to pre-compiled schema type
         try:
@@ -142,7 +154,13 @@ def normalize_arrow_batch(
         except Exception:
             # Fallback for unexpected casting divergence
             if pa.types.is_string(target_field.type):
-                casted_array = pc.cast(raw_array, pa.string())
+                try:
+                    casted_array = pc.cast(raw_array, pa.string())
+                except Exception:
+                    casted_array = pa.array(
+                        [json.dumps(val, default=str) if val is not None else None for val in raw_array.to_pylist()],
+                        type=pa.string(),
+                    )
             else:
                 casted_array = raw_array
 

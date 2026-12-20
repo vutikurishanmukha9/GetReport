@@ -28,6 +28,7 @@ from openai import (
     NotFoundError,
     InternalServerError,
 )
+from app.services.pii_guard import mask_any_pii_in_text
 from app.core.config import settings
 
 # ─── Logger ──────────────────────────────────────────────────────────────────
@@ -402,7 +403,7 @@ def _build_prompt(analysis_data: dict[str, Any]) -> tuple[str, str]:
     ]
 
     for title, builder in section_builders:
-        content = builder()
+        content = mask_any_pii_in_text(builder())
         if not content or content in ("{}", "[]", "null"):
             continue
         
@@ -716,9 +717,14 @@ async def generate_insights(analysis_data: dict[str, Any]) -> InsightResult:
 # ─── Sync Wrapper (for Celery / non-async callers) ──────────────────────────
 def generate_insights_sync(analysis_data: dict[str, Any]) -> InsightResult:
     """
-    Synchronous wrapper around ``generate_insights``.
-
-    Celery workers run a plain sync event loop, so this avoids the
-    ``run_async_wrapper`` threading hack.
+    Synchronous wrapper around ``generate_insights`` that works cleanly
+    both outside and inside an active asyncio event loop.
     """
-    return asyncio.run(generate_insights(analysis_data))
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(generate_insights(analysis_data))
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, generate_insights(analysis_data)).result()

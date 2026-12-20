@@ -51,7 +51,7 @@ def test_contextual_imputation_fallback_to_median():
     """Verify graceful fallback to median when features are uncorrelated or lone."""
     df = pl.DataFrame({
         "row_id": list(range(25)),
-        "status": ["active", "pending", "active", "active", "active"] * 5,
+        "status": (["active", "pending"] * 13)[:25],
         "amount": [10.0, None, 30.0, 40.0, 50.0] * 5,
     })
 
@@ -59,6 +59,18 @@ def test_contextual_imputation_fallback_to_median():
     assert report.numeric_nans_filled == 5
     median_nodes = [node for node in dag.nodes.values() if node.operation == "fill_null_median"]
     assert len(median_nodes) >= 1
+
+
+def test_pending_amounts_are_preserved_when_only_pending_records_lack_amount():
+    df = pl.DataFrame({
+        "row_id": list(range(25)),
+        "status": ["active", "pending", "active", "active", "active"] * 5,
+        "amount": [10.0, None, 30.0, 40.0, 50.0] * 5,
+    })
+    cleaned, report, _ = clean_data(df)
+    assert cleaned.filter(pl.col("status") == "pending")["amount"].null_count() == 5
+    assert report.numeric_nans_filled == 0
+    assert report.row_triage["by_reason"]["contextual_missingness"] == 5
 
 
 def test_multivariate_anomaly_detected_in_issue_ledger():

@@ -295,6 +295,13 @@ class DatasetGraphStore:
             return store
         data = json.loads(json_str)
         store.graph = json_graph.node_link_graph(data, directed=True, multigraph=True)
+        for dict_key in ("communities", "community_labels"):
+            raw_map = store.graph.graph.get(dict_key)
+            if isinstance(raw_map, dict):
+                store.graph.graph[dict_key] = {
+                    (int(k) if str(k).lstrip("-").isdigit() else k): v
+                    for k, v in raw_map.items()
+                }
         return store
 
     def save_to_file(self, file_path: str):

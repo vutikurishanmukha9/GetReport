@@ -30,25 +30,25 @@ const getTypeStyle = (type: string) => {
   const t = type.toLowerCase();
   if (t.includes("int") || t.includes("float")) {
     return {
-      icon: <Hash className="h-3 w-3 text-stone-700 dark:text-zinc-300" />,
-      className: "bg-stone-200/80 text-stone-800 border-stone-300 dark:bg-white/[0.06] dark:text-zinc-200 dark:border-white/10",
+      icon: <Hash className="h-3 w-3 text-foreground" />,
+      className: "bg-secondary text-foreground border-border",
     };
   }
   if (t.includes("datetime") || t.includes("date") || t.includes("time")) {
     return {
-      icon: <Calendar className="h-3 w-3 text-amber-700 dark:text-amber-400" />,
-      className: "bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/25",
+      icon: <Calendar className="h-3 w-3 text-warning" />,
+      className: "bg-warning/10 text-warning border-warning/40 dark:bg-warning/10",
     };
   }
   if (t.includes("bool")) {
     return {
-      icon: <CheckCircle2 className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />,
-      className: "bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/25",
+      icon: <CheckCircle2 className="h-3 w-3 text-success" />,
+      className: "bg-success/10 text-success border-success/40 dark:bg-success/10",
     };
   }
   return {
-    icon: <Type className="h-3 w-3 text-stone-700 dark:text-zinc-300" />,
-    className: "bg-stone-200/80 text-stone-800 border-stone-300 dark:bg-white/[0.04] dark:text-zinc-300 dark:border-white/10",
+    icon: <Type className="h-3 w-3 text-foreground" />,
+    className: "bg-secondary text-foreground border-border",
   };
 };
 
@@ -108,12 +108,12 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
   }, [info.columns, info.missing_values, analysis.column_quality_flags]);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-400">
+    <div className="max-w-6xl mx-auto space-y-6 sm:space-y-8 slide-in-from-bottom-4 duration-400">
 
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-6">
         <div className="flex items-start sm:items-center gap-3 sm:gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 border border-primary/20 shadow-premium">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 border border-primary/20">
             <FileSpreadsheet className="h-6 w-6 text-primary" />
           </div>
           <div className="min-w-0">
@@ -122,12 +122,12 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                 Dataset Ingestion Preview
               </h1>
               {analysis?.snowflake_meta?.truncated && (
-                <Badge variant="outline" className="text-[10px] font-sans font-semibold uppercase tracking-wider bg-rose-500/15 text-rose-400 border-rose-500/30">
+                <Badge variant="outline" className="text-[10px] font-sans font-semibold uppercase tracking-wider bg-destructive/15 text-destructive border-destructive/40">
                   Truncated at Limit (150MB Ceiling)
                 </Badge>
               )}
               {analysis?.snowflake_meta?.sampled && (
-                <Badge variant="outline" className="text-[10px] font-sans font-semibold uppercase tracking-wider bg-stone-200/80 text-stone-800 border-stone-300 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/10">
+                <Badge variant="outline" className="text-[10px] font-sans font-semibold uppercase tracking-wider bg-secondary text-foreground border-border">
                   Sampled (10% Bernoulli)
                 </Badge>
               )}
@@ -142,7 +142,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
           <Button
             variant="outline"
             onClick={onBack}
-            className="gap-2 rounded-xl shadow-2xs border-border/80 bg-secondary/70 hover:bg-secondary text-foreground transition-all duration-150 hover:-translate-y-0.5 active:scale-95 text-xs sm:text-sm font-sans font-semibold h-10 px-4 cursor-pointer"
+            className="gap-2 rounded-xl border-border/80 bg-secondary/70 hover:bg-secondary text-foreground transition-all duration-150 hover:-translate-y-0.5 active:scale-95 text-xs sm:text-sm font-sans font-semibold h-10 px-4 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4 text-muted-foreground" />
             <span>Upload New</span>
@@ -151,12 +151,12 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
             onClick={onGenerateReport}
             variant="hero"
             size="default"
-            className="h-10 px-5 rounded-xl group font-sans text-xs sm:text-sm font-bold tracking-tight shadow-md cursor-pointer flex items-center gap-2.5"
+            className="h-10 px-5 rounded-xl group font-sans text-xs sm:text-sm font-bold tracking-tight cursor-pointer flex items-center gap-2.5"
           >
-            <FileText className="h-4 w-4 text-white dark:text-zinc-950" />
+            <FileText className="h-4 w-4 text-foreground" />
             <span>Generate Full Report</span>
-            <span className="cta-arrow-badge flex h-5 w-5 items-center justify-center rounded-full bg-white text-[#800000] dark:bg-black dark:text-white transition-transform duration-200 group-hover:translate-x-0.5 shrink-0 shadow-xs">
-              <ArrowRight className="!h-3 !w-3 stroke-[3] text-[#800000] dark:text-white" />
+            <span className="cta-arrow-badge flex h-5 w-5 items-center justify-center rounded-full bg-card text-brand transition-transform duration-200 group-hover:translate-x-0.5 shrink-0">
+              <ArrowRight className="!h-3 !w-3 stroke-[3] text-brand" />
             </span>
           </Button>
         </div>
@@ -164,7 +164,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
 
       {/* Fast Summary Metrics Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <Card className="border border-border/80 bg-card shadow-premium rounded-xl p-4">
+        <Card className="border border-border/80 bg-card rounded-xl p-4">
           <div className="flex items-center justify-between text-muted-foreground text-[10px] font-sans font-semibold uppercase tracking-[0.15em]">
             <span>Total Rows</span>
             <Database className="h-4 w-4 text-primary" />
@@ -177,7 +177,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
           </div>
         </Card>
 
-        <Card className="border border-border/80 bg-card shadow-premium rounded-xl p-4">
+        <Card className="border border-border/80 bg-card rounded-xl p-4">
           <div className="flex items-center justify-between text-muted-foreground text-[10px] font-sans font-semibold uppercase tracking-[0.15em]">
             <span>Total Columns</span>
             <Layers className="h-4 w-4 text-primary" />
@@ -190,7 +190,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
           </div>
         </Card>
 
-        <Card className="border border-border/80 bg-card shadow-premium rounded-xl p-4">
+        <Card className="border border-border/80 bg-card rounded-xl p-4">
           <div className="flex items-center justify-between text-muted-foreground text-[10px] font-sans font-semibold uppercase tracking-[0.15em]">
             <span>Memory Footprint</span>
             <Hash className="h-4 w-4 text-primary" />
@@ -203,10 +203,10 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
           </div>
         </Card>
 
-        <Card className="border border-border/80 bg-card shadow-premium rounded-xl p-4">
+        <Card className="border border-border/80 bg-card rounded-xl p-4">
           <div className="flex items-center justify-between text-muted-foreground text-[10px] font-sans font-semibold uppercase tracking-[0.15em]">
             <span>Quality Status</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            <CheckCircle2 className="h-4 w-4 text-success" />
           </div>
           <div className="mt-2 text-xl sm:text-2xl font-sans font-bold tabular-nums text-foreground tracking-tight">
             {totalIssuesCount === 0 ? "100% Clean" : `${info.columns.length - totalIssuesCount}/${info.columns.length}`}
@@ -218,22 +218,22 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="h-auto w-full grid grid-cols-2 items-stretch gap-1.5 bg-[#EDE8DE] border border-[#DCD6C9] dark:bg-[#0c0d12]/95 dark:border-white/10 p-1.5 rounded-2xl mb-6 shadow-xs">
+        <TabsList className="h-auto w-full grid grid-cols-2 items-stretch gap-1.5 bg-secondary border border-border p-1.5 rounded-lg mb-6">
           <TabsTrigger
             value="preview"
-            className="group w-full min-h-[38px] rounded-xl text-xs sm:text-sm px-4 py-2 font-sans font-semibold text-stone-900 hover:text-stone-950 hover:bg-stone-300/70 data-[state=active]:bg-[#800000] data-[state=active]:text-white data-[state=active]:border-[#800000] data-[state=active]:shadow-sm dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.08] dark:data-[state=active]:bg-white dark:data-[state=active]:text-zinc-950 dark:data-[state=active]:border-white transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer border border-transparent"
+            className="group w-full min-h-[38px] rounded-xl text-xs sm:text-sm px-4 py-2 font-sans font-semibold text-foreground hover:text-foreground hover:bg-accent data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer border border-transparent"
           >
             <Table2 className="h-3.5 w-3.5 shrink-0" />
             <span>Data Preview &amp; Types</span>
           </TabsTrigger>
           <TabsTrigger
             value="quality"
-            className="group w-full min-h-[38px] rounded-xl text-xs sm:text-sm px-4 py-2 font-sans font-semibold text-stone-900 hover:text-stone-950 hover:bg-stone-300/70 data-[state=active]:bg-[#800000] data-[state=active]:text-white data-[state=active]:border-[#800000] data-[state=active]:shadow-sm dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.08] dark:data-[state=active]:bg-white dark:data-[state=active]:text-zinc-950 dark:data-[state=active]:border-white transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer border border-transparent"
+            className="group w-full min-h-[38px] rounded-xl text-xs sm:text-sm px-4 py-2 font-sans font-semibold text-foreground hover:text-foreground hover:bg-accent data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer border border-transparent"
           >
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             <span>Column Quality Audit</span>
             {totalIssuesCount > 0 && (
-              <span className="tab-count-badge inline-flex items-center justify-center h-[18px] min-w-[18px] px-1.5 rounded-full text-[10px] leading-none font-sans font-bold tabular-nums bg-amber-500/15 text-amber-800 border border-amber-500/30 group-data-[state=active]:bg-white group-data-[state=active]:text-[#800000] group-data-[state=active]:border-transparent dark:bg-amber-500/20 dark:text-amber-300 dark:group-data-[state=active]:bg-zinc-950 dark:group-data-[state=active]:text-white shrink-0">
+              <span className="tab-count-badge inline-flex items-center justify-center h-[18px] min-w-[18px] px-1.5 rounded-full text-[10px] leading-none font-sans font-bold tabular-nums bg-warning/15 text-warning border border-warning/40 group-data-[state=active]:bg-accent group-data-[state=active]:text-brand group-data-[state=active]:border-transparent dark:bg-warning/20 shrink-0">
                 {totalIssuesCount}
               </span>
             )}
@@ -242,7 +242,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
 
         <TabsContent value="preview" className="space-y-6">
           {/* Column Type Filter & Search Bar */}
-          <Card className="border border-border/80 bg-card shadow-premium rounded-2xl p-5">
+          <Card className="border border-border/80 bg-card rounded-lg p-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h3 className="text-base font-display font-bold text-foreground">Schema Variables</h3>
@@ -256,7 +256,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                   onClick={() => setColTypeFilter("all")}
                   className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
                     colTypeFilter === "all"
-                      ? "bg-primary text-primary-foreground shadow-2xs"
+                      ? "bg-primary text-primary-foreground"
                       : "bg-muted/40 hover:bg-muted text-muted-foreground"
                   }`}
                 >
@@ -267,7 +267,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                   onClick={() => setColTypeFilter("numeric")}
                   className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
                     colTypeFilter === "numeric"
-                      ? "bg-primary text-primary-foreground shadow-2xs font-semibold"
+                      ? "bg-primary text-primary-foreground font-semibold"
                       : "bg-muted/40 hover:bg-muted text-muted-foreground"
                   }`}
                 >
@@ -278,7 +278,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                   onClick={() => setColTypeFilter("categorical")}
                   className={`px-3 py-1 rounded-lg text-xs font-sans font-medium transition-all ${
                     colTypeFilter === "categorical"
-                      ? "bg-primary text-primary-foreground shadow-2xs font-semibold"
+                      ? "bg-primary text-primary-foreground font-semibold"
                       : "bg-muted/40 hover:bg-muted text-muted-foreground"
                   }`}
                 >
@@ -294,7 +294,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                 return (
                   <div
                     key={column}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-secondary/60 hover:bg-secondary text-xs border border-border/80 shadow-xs font-sans hover:border-primary/40 transition-colors"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-secondary/60 hover:bg-secondary text-xs border border-border/80 font-sans hover:border-primary/40 transition-colors"
                   >
                     <span className="font-semibold text-foreground tracking-tight">{column}</span>
                     <span
@@ -310,7 +310,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
           </Card>
 
           {/* Interactive Data Table with Instant Search */}
-          <Card className="border border-border/80 bg-card shadow-premium rounded-2xl overflow-hidden font-sans">
+          <Card className="border border-border/80 bg-card rounded-lg overflow-hidden font-sans">
             <CardHeader className="pb-3 sm:pb-4 border-b border-border/60 bg-muted/10">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -337,7 +337,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
             <CardContent className="p-0">
               <div className="w-full overflow-x-auto custom-scrollbar">
                 <div className="min-w-[650px]">
-                  <Table className="border-collapse font-sans">
+                  <Table scrollLabel="Dataset preview" className="border-collapse font-sans">
                     <TableHeader className="bg-muted/30">
                       <TableRow className="border-b border-border/60 hover:bg-transparent">
                         <TableHead className="font-sans font-semibold text-[10px] text-muted-foreground px-3 py-3 w-12 text-center border-r border-border/60">
@@ -387,7 +387,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
         </TabsContent>
 
         <TabsContent value="quality" className="space-y-6">
-          <Card className="border border-border bg-card shadow-premium rounded-2xl overflow-hidden">
+          <Card className="border border-border bg-card rounded-lg overflow-hidden">
             <CardHeader className="border-b border-border/60 pb-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -405,7 +405,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                       type="button"
                       onClick={() => setQualityFilter("all")}
                       className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
-                        qualityFilter === "all" ? "bg-card text-foreground border border-border/80 shadow-xs" : "text-muted-foreground hover:text-foreground"
+                        qualityFilter === "all" ? "bg-card text-foreground border border-border/80" : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       All ({info.columns.length})
@@ -414,7 +414,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                       type="button"
                       onClick={() => setQualityFilter("issues")}
                       className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
-                        qualityFilter === "issues" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-xs" : "text-muted-foreground hover:text-foreground"
+                        qualityFilter === "issues" ? "bg-warning/20 text-warning border border-warning/40" : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       Flags ({totalIssuesCount})
@@ -423,7 +423,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                       type="button"
                       onClick={() => setQualityFilter("clean")}
                       className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
-                        qualityFilter === "clean" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shadow-xs" : "text-muted-foreground hover:text-foreground"
+                        qualityFilter === "clean" ? "bg-success/20 text-success border border-success/40" : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       Clean ({info.columns.length - totalIssuesCount})
@@ -455,7 +455,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                       <div
                         key={col}
                         className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 border rounded-xl transition-all duration-200 bg-card ${
-                          hasIssues ? 'border-amber-500/40 bg-amber-500/[0.03] shadow-sm' : 'border-border/80 hover:bg-muted/20'
+                          hasIssues ? 'border-warning/40 bg-warning/[0.03]' : 'border-border/80 hover:bg-muted/20'
                         }`}
                       >
                         <div className="mb-2 sm:mb-0">
@@ -465,7 +465,7 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                               {info.dtypes[col] || "unknown"}
                             </Badge>
                             {!hasIssues && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/25">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-success bg-success/10 px-2 py-0.5 rounded-full border border-success/40">
                                 <CheckCircle2 className="h-3 w-3" /> Healthy
                               </span>
                             )}
@@ -473,8 +473,8 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                           {issues.length > 0 && (
                             <div className="mt-2.5 flex flex-wrap gap-1.5">
                               {issues.map(issue => (
-                                <span key={issue} className="inline-flex items-center gap-1.5 bg-amber-950/40 text-amber-200 px-2.5 py-1 rounded-lg border border-amber-500/30 text-xs font-sans font-medium shadow-2xs">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 shadow-[0_0_6px_rgba(251,191,36,0.9)] animate-pulse" />
+                                <span key={issue} className="inline-flex items-center gap-1.5 bg-warning/40 text-warning px-2.5 py-1 rounded-lg border border-warning/40 text-xs font-sans font-medium">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-warning/10 shrink-0 animate-pulse" />
                                   <span>{issue}</span>
                                 </span>
                               ))}
@@ -487,8 +487,8 @@ export const DataPreview = ({ info, cleaningReport, analysis, onGenerateReport, 
                             <span className="text-muted-foreground text-[10px] font-mono uppercase tracking-wider">Missing Values</span>
                             <span className={`font-mono text-xs font-semibold mt-0.5 ${
                               missing.count > 0
-                                ? 'text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/25'
-                                : 'text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/25'
+                                ? 'text-destructive bg-destructive/10 px-2 py-0.5 rounded-full border border-destructive/40'
+                                : 'text-success bg-success/10 px-2 py-0.5 rounded-full border border-success/40'
                             }`}>
                               {missing.count > 0 ? `${missing.count.toLocaleString()} (${missing.percentage.toFixed(1)}%)` : "0 (0%)"}
                             </span>

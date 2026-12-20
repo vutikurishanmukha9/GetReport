@@ -43,27 +43,12 @@ function buildThemeExtension(
   minHeight: string,
 ): Extension {
   const { HighlightStyle, syntaxHighlighting, EditorView: CMView, tags: t } = mods;
-  const highlight = HighlightStyle.define(
-    isDark
-      ? [
-          { tag: t.keyword, color: "#34D399", fontWeight: "600" },
-          { tag: [t.operatorKeyword, t.typeName], color: "#6EE7B7", fontWeight: "600" },
-          { tag: t.string, color: "#FBBF24" },
-          { tag: [t.number, t.bool, t.null], color: "#60A5FA" },
-          { tag: [t.comment, t.lineComment, t.blockComment], color: "#71717A", fontStyle: "italic" },
-          { tag: t.propertyName, color: "#F4F4F5" },
-          { tag: t.punctuation, color: "#A1A1AA" },
-        ]
-      : [
-          { tag: t.keyword, color: "#800000", fontWeight: "600" },
-          { tag: [t.operatorKeyword, t.typeName], color: "#9A3412", fontWeight: "600" },
-          { tag: t.string, color: "#047857" },
-          { tag: [t.number, t.bool, t.null], color: "#1D4ED8" },
-          { tag: [t.comment, t.lineComment, t.blockComment], color: "#78716C", fontStyle: "italic" },
-          { tag: t.propertyName, color: "#1C1917" },
-          { tag: t.punctuation, color: "#57534E" },
-        ],
-  );
+  const highlight = HighlightStyle.define([
+    { tag: [t.keyword, t.operatorKeyword, t.typeName], color: "hsl(var(--brand))", fontWeight: "600" },
+    { tag: [t.string, t.number, t.bool, t.null], color: "hsl(var(--warning))" },
+    { tag: [t.comment, t.lineComment, t.blockComment], color: "hsl(var(--muted-foreground))", fontStyle: "italic" },
+    { tag: t.propertyName, color: "hsl(var(--foreground))" },
+  ]);
 
   return [
     syntaxHighlighting(highlight),
@@ -71,21 +56,21 @@ function buildThemeExtension(
       {
         "&": {
           minHeight,
-          backgroundColor: isDark ? "#0B0D13" : "#FFFFFF",
-          color: isDark ? "#E4E4E7" : "#1C1917",
+          backgroundColor: "hsl(var(--card))",
+          color: "hsl(var(--foreground))",
           fontSize: "12.5px",
-          fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+          fontFamily: "var(--font-mono)",
         },
         ".cm-content": {
           minHeight,
           padding: "12px 10px",
           lineHeight: "1.6",
-          caretColor: isDark ? "#34D399" : "#800000",
+          caretColor: "hsl(var(--brand))",
         },
         ".cm-gutters": {
-          backgroundColor: isDark ? "#0F121B" : "#FAF8F5",
-          color: isDark ? "#52525B" : "#A8A29E",
-          borderRight: isDark ? "1px solid rgba(255,255,255,0.08)" : "1px solid #E7E5E4",
+          backgroundColor: "hsl(var(--muted))",
+          color: "hsl(var(--muted-foreground))",
+          borderRight: "1px solid hsl(var(--border))",
           minWidth: "2.5rem",
         },
         ".cm-lineNumbers .cm-gutterElement": {
@@ -94,23 +79,24 @@ function buildThemeExtension(
           lineHeight: "1.6",
         },
         ".cm-activeLine": {
-          backgroundColor: isDark ? "rgba(255,255,255,0.03)" : "rgba(128,0,0,0.03)",
+          backgroundColor: "hsl(var(--accent))",
         },
         ".cm-activeLineGutter": {
-          backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(128,0,0,0.05)",
-          color: isDark ? "#E4E4E7" : "#800000",
+          backgroundColor: "hsl(var(--accent))",
+          color: "hsl(var(--brand))",
         },
         "&.cm-focused": {
-          outline: "none",
+          outline: "2px solid hsl(var(--ring))",
+          outlineOffset: "-2px",
         },
         ".cm-selectionBackground, ::selection": {
-          backgroundColor: isDark ? "rgba(52,211,153,0.22) !important" : "rgba(128,0,0,0.14) !important",
+          backgroundColor: "hsl(var(--brand) / 0.22) !important",
         },
         ".cm-tooltip-autocomplete": {
           borderRadius: "8px",
-          border: isDark ? "1px solid rgba(255,255,255,0.12)" : "1px solid #D6D3D1",
-          backgroundColor: isDark ? "#12151F" : "#FFFFFF",
-          boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.25)",
+          border: "1px solid hsl(var(--border))",
+          backgroundColor: "hsl(var(--popover))",
+          boxShadow: "var(--shadow-overlay)",
         },
       },
       { dark: isDark },
@@ -316,10 +302,10 @@ export function SqlCodeEditor({
   }, [tableName, schemaColumnNames, editorReady, editorViewRef]);
 
   return (
-    <div className="bg-white dark:bg-[#0B0D13]">
+    <div className="bg-card">
       {detectedParams.length > 0 && (
-        <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/10 bg-[#FAF8F5] dark:bg-[#10131C] flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#800000] dark:text-emerald-400">
+        <div className="px-3.5 py-2 border-b border-border bg-card flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-brand dark:text-success">
             <Braces className="h-3 w-3" />
             Parameters
           </span>
@@ -327,7 +313,7 @@ export function SqlCodeEditor({
             <div key={paramKey} className="inline-flex items-center gap-1.5">
               <label
                 htmlFor={`sql-param-${paramKey}`}
-                className="text-[11px] font-mono text-stone-600 dark:text-zinc-400"
+                className="text-[11px] font-mono text-muted-foreground"
               >
                 {`{{ ${paramKey} }}`}
               </label>
@@ -337,7 +323,7 @@ export function SqlCodeEditor({
                 value={paramValues[paramKey] ?? ""}
                 onChange={(e) => onParamChange(paramKey, e.target.value)}
                 placeholder="value..."
-                className="h-6.5 w-32 px-2 text-[11px] font-mono bg-white dark:bg-[#0B0D13] border-stone-300 dark:border-white/15 rounded-[5px]"
+                className="h-6.5 w-32 px-2 text-[11px] font-mono bg-card border-border rounded-[5px]"
               />
             </div>
           ))}
@@ -346,7 +332,7 @@ export function SqlCodeEditor({
 
       <div ref={containerRef} className="min-h-[140px] max-h-[380px] overflow-auto">
         {!editorReady && (
-          <pre className="p-3 font-mono text-xs leading-6 text-stone-600 dark:text-zinc-400 whitespace-pre-wrap">
+          <pre className="p-3 font-mono text-xs leading-6 text-muted-foreground whitespace-pre-wrap">
             {value}
           </pre>
         )}

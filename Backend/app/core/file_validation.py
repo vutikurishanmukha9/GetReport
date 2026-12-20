@@ -75,22 +75,29 @@ def verify_header_bytes(header: bytes, filename: str) -> None:
                 detail="Invalid file content. GZIP compression header signature missing."
             )
 
-    # 6. CSV (Text-based)
-    elif fn_lower.endswith(".csv"):
+    # 6. Text-based tabular / JSON formats
+    elif fn_lower.endswith((".csv", ".tsv", ".json", ".jsonl", ".ndjson")):
+        has_utf16_bom = header.startswith((b"\xff\xfe", b"\xfe\xff"))
+        if not has_utf16_bom and b"\x00" in header:
+            logger.warning(f"Validation failed: {filename} contains null bytes and appears to be binary.")
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid file content. Text/tabular file appears to be binary.",
+            )
         is_text = False
-        for encoding in ["utf-8", "utf-16", "latin-1"]:
+        for encoding in ["utf-8-sig", "utf-8", "utf-16", "latin-1"]:
             try:
                 header.decode(encoding)
                 is_text = True
                 break
             except UnicodeError:
                 continue
-                
-        if not is_text and b"\x00" in header:
-            logger.warning(f"Validation failed: {filename} contains null bytes and failed text decoding.")
+
+        if not is_text:
+            logger.warning(f"Validation failed: {filename} failed text decoding.")
             raise HTTPException(
                 status_code=400,
-                detail="Invalid file content. CSV file appears to be binary."
+                detail="Invalid file content. CSV file appears to be binary.",
             )
 
 

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { 
     Check, 
     X, 
@@ -20,6 +20,11 @@ import {
 import { m, AnimatePresence } from 'framer-motion';
 import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
+import {
+  Tabs as FilterTabs,
+  TabsList as FilterTabsList,
+  TabsTrigger as FilterTabsTrigger,
+} from '@/components/motion/tabs';
 import {
   SaveAllButton,
   AnimatedDeleteButton,
@@ -65,26 +70,29 @@ export interface IssueLedgerProps {
 // Severity badge styles with refined luminous dots
 const severityConfig = {
     critical: {
-        badge: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30 shadow-[0_0_12px_-3px_rgba(244,63,94,0.3)]',
-        dot: 'bg-rose-500 dark:bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.8)]',
-        iconBg: 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400',
+        badge: 'bg-destructive/10 text-destructive border-destructive/40',
+        dot: 'bg-destructive',
+        iconBg: 'bg-destructive/15 border-destructive/40 text-destructive',
     },
     high: {
-        badge: 'bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/30 shadow-[0_0_12px_-3px_rgba(249,115,22,0.3)]',
-        dot: 'bg-orange-500 dark:bg-orange-400 shadow-[0_0_8px_rgba(249,115,22,0.8)]',
-        iconBg: 'bg-orange-500/15 border-orange-500/30 text-orange-600 dark:text-orange-400',
+        badge: 'bg-warning/10 text-warning border-warning/40',
+        dot: 'bg-warning',
+        iconBg: 'bg-warning/15 border-warning/40 text-warning',
     },
     medium: {
-        badge: 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30 shadow-[0_0_12px_-3px_rgba(245,158,11,0.25)]',
-        dot: 'bg-amber-500 dark:bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.8)]',
-        iconBg: 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-400',
+        badge: 'bg-warning/10 text-warning border-warning/40',
+        dot: 'bg-warning',
+        iconBg: 'bg-warning/15 border-warning/40 text-warning',
     },
     low: {
-        badge: 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/30 shadow-[0_0_12px_-3px_rgba(16,185,129,0.25)]',
-        dot: 'bg-emerald-500 dark:bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]',
-        iconBg: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400',
+        badge: 'bg-success/10 text-success border-success/40',
+        dot: 'bg-success',
+        iconBg: 'bg-success/15 border-success/40 text-success',
     },
 };
+
+const ISSUE_LEDGER_TRACKS =
+    "lg:grid-cols-[minmax(0,2fr)_minmax(7.5rem,0.8fr)_minmax(0,1.4fr)_minmax(11.5rem,auto)]";
 
 const issueTypeLabels = {
     missing_values: 'Missing Values',
@@ -117,6 +125,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
     const [error, setError] = useState<string | null>(null);
     const [optimisticIssues, setOptimisticIssues] = useState<Issue[] | null>(null);
     const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'modified'>('all');
+    const hasSwitchedFilterRef = useRef(false);
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [expandedCodeId, setExpandedCodeId] = useState<string | null>(null);
     const [editingIssueId, setEditingIssueId] = useState<string | null>(null);
@@ -330,19 +339,19 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
     // Empty state: pristine clean dataset
     if (issuesList.length === 0) {
         return (
-            <div className="relative rounded-[2rem] p-1.5 sm:p-2 bg-gradient-to-b from-stone-200/50 via-stone-200/20 to-transparent dark:from-white/[0.12] dark:via-white/[0.04] dark:to-white/[0.01] border border-stone-300 dark:border-white/10 shadow-[0_24px_70px_-15px_rgba(0,0,0,0.15)] dark:shadow-[0_24px_70px_-15px_rgba(0,0,0,0.85)] backdrop-blur-2xl max-w-2xl mx-auto overflow-hidden animate-in fade-in duration-300">
-                <div className="relative rounded-[calc(2rem-0.5rem)] bg-[#FAF8F5] dark:bg-[#090a10]/95 border border-[#DCD6C9] dark:border-white/[0.06] p-8 text-center overflow-hidden">
+            <div className="relative rounded-lg p-1.5 sm:p-2 border border-border max-w-2xl mx-auto overflow-hidden duration-300 bg-secondary">
+                <div className="relative rounded-md bg-card border border-border p-8 text-center overflow-hidden">
                     <div className="relative z-10 flex flex-col items-center">
-                        <div className="w-16 h-16 rounded-2xl bg-gradient-to-b from-emerald-500/25 to-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mb-5 shadow-[0_0_30px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.2)]">
-                            <ShieldCheck className="w-8 h-8 text-emerald-600 dark:text-emerald-300" />
+                        <div className="w-16 h-16 rounded-lg border border-success/40 flex items-center justify-center mb-5 bg-success/25">
+                            <ShieldCheck className="w-8 h-8 text-success" />
                         </div>
-                        <span className="px-3 py-1 rounded-full text-[10px] font-sans uppercase tracking-[0.2em] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 mb-3">
+                        <span className="px-2.5 py-1 rounded-md text-[10px] font-sans uppercase tracking-[0.2em] font-bold bg-success/10 border border-success/40 text-success mb-3">
                             Dataset Health 100%
                         </span>
-                        <h3 className="text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-[-0.025em]">
+                        <h3 className="text-2xl font-sans font-bold text-foreground tracking-[-0.025em]">
                             Data Quality: Pristine
                         </h3>
-                        <p className="text-stone-600 dark:text-zinc-400 text-sm mt-2 max-w-md mx-auto leading-relaxed font-sans">
+                        <p className="text-muted-foreground text-sm mt-2 max-w-md mx-auto leading-relaxed font-sans">
                             Every column passed automated verification across completeness, type consistency, and validity. No data fixes are required.
                         </p>
                     </div>
@@ -354,13 +363,13 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                             { title: 'Uniqueness', desc: 'No duplicate records or redundant keys.' },
                             { title: 'Validity', desc: 'No extreme distribution outliers or anomalies.' }
                         ].map((dim) => (
-                            <div key={dim.title} className="bg-stone-100/80 dark:bg-white/[0.03] border border-stone-200 dark:border-white/5 rounded-xl p-3.5 flex items-start gap-3">
-                                <div className="w-6 h-6 rounded-md bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0 mt-0.5">
-                                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
+                            <div key={dim.title} className="bg-muted border border-border rounded-md p-3.5 flex items-start gap-3">
+                                <div className="w-6 h-6 rounded-md bg-success/15 border border-success/40 flex items-center justify-center shrink-0 mt-0.5">
+                                    <Check className="w-3.5 h-3.5 text-success" />
                                 </div>
                                 <div>
-                                    <h4 className="text-xs font-semibold text-stone-900 dark:text-white tracking-tight">{dim.title}</h4>
-                                    <p className="text-[11px] text-stone-600 dark:text-zinc-400 mt-0.5 leading-snug">{dim.desc}</p>
+                                    <h4 className="text-xs font-semibold text-foreground tracking-tight">{dim.title}</h4>
+                                    <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{dim.desc}</p>
                                 </div>
                             </div>
                         ))}
@@ -370,10 +379,10 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                         <button
                             type="button"
                             onClick={onProceed}
-                            className="group relative inline-flex items-center gap-2.5 px-8 py-3.5 rounded-xl text-sm font-bold bg-[#800000] hover:bg-[#6b0000] text-white border border-[#800000] dark:bg-white dark:hover:bg-zinc-100 dark:text-black dark:border-white shadow-md transition-all duration-200 active:scale-[0.98] cursor-pointer"
+                            className="group relative inline-flex items-center gap-2.5 px-8 py-3.5 rounded-md text-sm font-bold bg-primary hover:bg-primary/90 text-primary-foreground border border-primary transition-all duration-200 active:scale-[0.98] cursor-pointer"
                         >
                             <span>Proceed to Analysis</span>
-                            <ArrowRight className="w-4 h-4 text-white dark:text-black stroke-[2.5] group-hover:translate-x-1 transition-transform" />
+                            <ArrowRight className="w-4 h-4 text-foreground stroke-[2.5] group-hover:translate-x-1 transition-transform" />
                         </button>
                     </div>
                 </div>
@@ -382,31 +391,31 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
     }
 
     return (
-        <div className="relative rounded-[2rem] p-1.5 sm:p-2 bg-gradient-to-b from-stone-200/50 via-stone-200/20 to-transparent dark:from-white/[0.12] dark:via-white/[0.04] dark:to-white/[0.01] border border-stone-300 dark:border-white/10 shadow-[0_24px_70px_-15px_rgba(0,0,0,0.15)] dark:shadow-[0_24px_70px_-15px_rgba(0,0,0,0.85)] backdrop-blur-2xl overflow-hidden animate-in fade-in duration-300 font-sans">
-            <div className="relative rounded-[calc(2rem-0.5rem)] bg-[#FAF8F5] dark:bg-[#090a10]/95 border border-[#DCD6C9] dark:border-white/[0.06] overflow-hidden">
+        <div className="relative rounded-lg p-1.5 sm:p-2 border border-border overflow-hidden duration-300 font-sans bg-secondary">
+            <div className="relative rounded-md bg-card border border-border overflow-hidden">
                 {/* ─── 1. COMPONENT HEADER ────────────────────────────────────────── */}
-                <div className="border-b border-stone-200 dark:border-white/[0.06] px-5 sm:px-7 py-5 bg-gradient-to-b from-stone-100/50 dark:from-white/[0.03] to-transparent">
+                <div className="border-b border-border px-5 sm:px-7 py-5 bg-muted">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                         {/* Title & Metadata */}
                         <div className="flex items-start gap-4">
-                            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/20 via-amber-500/10 to-transparent border border-amber-500/30 flex items-center justify-center shrink-0 shadow-[0_0_25px_-5px_rgba(245,158,11,0.3),inset_0_1px_0_rgba(255,255,255,0.2)]">
-                                <AlertTriangle className="w-6 h-6 text-amber-500 dark:text-amber-400 stroke-[2.2]" />
+                            <div className="w-12 h-12 rounded-lg border border-warning/40 flex items-center justify-center shrink-0 bg-warning/20">
+                                <AlertTriangle className="w-6 h-6 text-warning stroke-[2.2]" />
                             </div>
                             <div>
                                 <div className="flex flex-wrap items-center gap-2.5">
-                                    <h3 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-[-0.025em]">
+                                    <h3 className="text-xl sm:text-2xl font-sans font-bold text-foreground tracking-[-0.025em]">
                                         Issue Ledger
                                     </h3>
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-sans uppercase tracking-[0.15em] font-semibold bg-stone-200/60 dark:bg-white/[0.05] border border-stone-300 dark:border-white/10 text-stone-700 dark:text-zinc-300">
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-sans uppercase tracking-[0.15em] font-semibold bg-secondary border border-border text-foreground">
                                         Data Hygiene Gate
                                     </span>
                                     {locked && (
-                                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 flex items-center gap-1 font-sans">
-                                            <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> Locked
+                                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-success/15 border border-success/40 text-success flex items-center gap-1 font-sans">
+                                            <Lock className="w-3 h-3 text-success" /> Locked
                                         </span>
                                     )}
                                 </div>
-                                <p className="text-stone-600 dark:text-zinc-400 text-xs sm:text-sm mt-1 font-sans">
+                                <p className="text-muted-foreground text-xs sm:text-sm mt-1 font-sans">
                                     Review data fixes, approve automated cleaning operations, and lock dataset before compiling analysis.
                                 </p>
                             </div>
@@ -434,6 +443,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                     confirmLabel="Reject All?"
                                     confirmRequired={summary.pending > 1}
                                     variant="danger"
+                                    className="rounded-md"
                                     title="Reject all remaining pending issues"
                                 />
                             </div>
@@ -442,80 +452,65 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                 </div>
 
                 {/* ─── 2. TOOLBAR: TABS, SEARCH, AND PROGRESS ─────────────────────────── */}
-                <div className="bg-[#F5F1E9]/80 dark:bg-white/[0.02] border-b border-stone-200 dark:border-white/[0.06] px-5 sm:px-7 py-3.5">
-                    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-                        {/* Segmented Filter Tabs — single crisp non-wrapping rail matching ReportGeneration */}
-                        <div
-                            role="tablist"
-                            aria-label="Filter issues by triage status"
-                            className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-xl bg-[#EDE8DE] border border-[#DCD6C9] dark:bg-[#0c0d12]/95 dark:border-white/10 shadow-2xs text-xs font-medium max-w-full overflow-x-auto scrollbar-none self-start shrink-0"
+                <div className="bg-secondary border-b border-border px-5 sm:px-7 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <FilterTabs
+                            value={filterStatus}
+                            onValueChange={(nextStatus) => {
+                                hasSwitchedFilterRef.current = true;
+                                setFilterStatus(nextStatus);
+                                setCurrentPage(1);
+                            }}
+                            variant="segment"
+                            className="w-full lg:w-auto min-w-0 shrink-0"
                         >
-                            {([
-                                { key: 'all', label: 'All', ariaLabel: 'All issues', count: summary.total },
-                                { key: 'pending', label: 'Pending', ariaLabel: 'Pending issues', count: summary.pending, alert: summary.pending > 0 },
-                                { key: 'approved', label: 'Approved', ariaLabel: 'Approved issues', count: summary.approved },
-                                { key: 'modified', label: 'Modified', ariaLabel: 'Modified issues', count: summary.modified },
-                                { key: 'rejected', label: 'Rejected', ariaLabel: 'Rejected issues', count: summary.rejected },
-                            ] as const).map(tab => {
-                                const isActive = filterStatus === tab.key;
-                                return (
-                                    <button
-                                        key={tab.key}
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={isActive}
-                                        aria-label={tab.ariaLabel}
-                                        onClick={() => setFilterStatus(tab.key)}
-                                        className={cn(
-                                            "relative h-8 px-3 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer select-none border font-sans",
-                                            isActive
-                                                ? "bg-[#800000] text-white border-[#800000] font-semibold shadow-xs dark:bg-white dark:text-zinc-950 dark:border-white"
-                                                : "bg-transparent text-stone-800 hover:text-stone-950 hover:bg-stone-300/60 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.08] border-transparent font-medium"
-                                        )}
-                                    >
-                                        {'alert' in tab && tab.alert && tab.key === 'pending' && (
-                                            <span
-                                                className={cn(
-                                                    "w-1.5 h-1.5 rounded-full shrink-0",
-                                                    isActive
-                                                        ? "bg-amber-300 dark:bg-amber-600"
-                                                        : "bg-amber-500 dark:bg-amber-400"
-                                                )}
-                                            />
-                                        )}
-                                        <span className="leading-none">{tab.label}</span>
-                                        <span className={cn(
-                                            "inline-flex items-center justify-center h-[18px] min-w-[18px] px-1.5 rounded-full text-[10px] leading-none font-sans font-bold tabular-nums shrink-0",
-                                            isActive
-                                                ? "bg-white text-[#800000] dark:bg-zinc-950 dark:text-white"
-                                                : "bg-stone-300/90 text-stone-800 dark:bg-white/10 dark:text-zinc-300"
-                                        )}>
-                                            {tab.count}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
+                            <FilterTabsList
+                                aria-label="Filter issues by triage status"
+                                className="gap-0.5 rounded-md border border-border bg-card p-1"
+                            >
+                                {([
+                                    { key: 'all', label: 'All', ariaLabel: 'All issues', count: summary.total },
+                                    { key: 'pending', label: 'Pending', ariaLabel: 'Pending issues', count: summary.pending },
+                                    { key: 'approved', label: 'Approved', ariaLabel: 'Approved issues', count: summary.approved },
+                                    { key: 'modified', label: 'Modified', ariaLabel: 'Modified issues', count: summary.modified },
+                                    { key: 'rejected', label: 'Rejected', ariaLabel: 'Rejected issues', count: summary.rejected },
+                                ] as const).map(tab => {
+                                    return (
+                                        <FilterTabsTrigger
+                                            key={tab.key}
+                                            value={tab.key}
+                                            aria-label={`${tab.ariaLabel} (${tab.count})`}
+                                            className="min-h-8 gap-1.5 rounded-[4px] px-2.5 py-1 text-xs font-medium cursor-pointer"
+                                        >
+                                            <span>{tab.label}</span>
+                                            <span className="font-mono text-[11px] font-medium tabular-nums opacity-75">
+                                                {tab.count}
+                                            </span>
+                                        </FilterTabsTrigger>
+                                    );
+                                })}
+                            </FilterTabsList>
+                        </FilterTabs>
 
                         {/* Search & Review Progress Bar */}
-                        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between xl:justify-end gap-3 sm:gap-4 flex-1 xl:max-w-md">
+                        <div className="flex min-w-[16rem] flex-1 flex-wrap items-center justify-end gap-3 sm:flex-nowrap sm:gap-4">
                             {/* Quick Search */}
-                            <div className="relative flex-1 min-w-[190px] sm:min-w-[220px]">
-                                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 dark:text-zinc-400 pointer-events-none" />
+                            <div className="relative w-full min-w-0 flex-1">
+                                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                                 <input
                                     type="text"
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     placeholder="Filter by column or type..."
                                     aria-label="Filter issues by column or quality rule type"
-                                    className="w-full h-9 pl-8 pr-8 text-xs rounded-xl bg-white dark:bg-zinc-950/70 border border-stone-300 dark:border-white/[0.08] text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#800000]/60 focus:ring-1 focus:ring-[#800000]/30 dark:focus:border-white/40 dark:focus:ring-white/20 transition-all font-sans"
+                                    className="w-full h-9 pl-8 pr-8 text-xs rounded-md bg-card border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand/60 focus:ring-1 focus:ring-brand/30 dark:focus:ring-ring transition-all font-sans"
                                 />
                                 {searchQuery && (
                                     <button
                                         type="button"
                                         onClick={() => setSearchQuery('')}
                                         aria-label="Clear filter search"
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:text-zinc-500 dark:hover:text-zinc-300 cursor-pointer"
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground cursor-pointer"
                                     >
                                         <X className="w-3.5 h-3.5" />
                                     </button>
@@ -524,16 +519,16 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
 
                             {/* Progress Metric */}
                             <div className="hidden sm:flex items-center gap-2.5 text-xs shrink-0">
-                                <span className="text-stone-600 dark:text-zinc-400 font-sans font-medium text-xs whitespace-nowrap">
-                                    Reviewed <strong className="text-stone-900 dark:text-white font-semibold tabular-nums">{reviewedCount}</strong>/<span className="tabular-nums">{summary.total}</span>
+                                <span className="text-muted-foreground font-sans font-medium text-xs whitespace-nowrap">
+                                    Reviewed <strong className="text-foreground font-semibold tabular-nums">{reviewedCount}</strong>/<span className="tabular-nums">{summary.total}</span>
                                 </span>
-                                <div className="w-24 h-1.5 rounded-full bg-stone-200 dark:bg-zinc-900 border border-stone-300/80 dark:border-white/10 overflow-hidden">
+                                <div className="w-24 h-1.5 rounded-sm bg-secondary border border-border overflow-hidden">
                                     <m.div
                                         className={cn(
-                                            "h-full rounded-full transition-all duration-300",
+                                            "h-full rounded-sm transition-all duration-300",
                                             progressPct === 100
-                                                ? "bg-emerald-600 dark:bg-emerald-400"
-                                                : "bg-[#800000] dark:bg-emerald-500"
+                                                ? "bg-success/10"
+                                                : "bg-primary dark:bg-success/10"
                                         )}
                                         style={{ width: `${progressPct}%` }}
                                     />
@@ -545,24 +540,36 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
 
                 {/* ─── 3. ERROR BANNER ────────────────────────────────────────────── */}
                 {error && (
-                    <div className="bg-rose-500/15 border-b border-rose-500/30 px-6 py-3 text-xs font-semibold text-rose-300 flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <div className="bg-destructive/15 border-b border-destructive/40 px-6 py-3 text-xs font-semibold text-destructive flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-destructive shrink-0" />
                         <span>{error}</span>
                     </div>
                 )}
 
                 {/* ─── 4. ISSUES LIST (RESPONSIVE NON-SCROLLING GRID) ─────────────── */}
-                <div className="max-h-[500px] overflow-y-auto custom-scrollbar divide-y divide-stone-200/60 dark:divide-white/[0.04]">
+                <div className="max-h-[500px] overflow-x-hidden overflow-y-auto custom-scrollbar divide-y divide-border">
                     {/* Header Columns for Desktop */}
-                    <div className="hidden md:grid grid-cols-12 items-center gap-4 px-6 py-3 bg-stone-100/50 dark:bg-white/[0.015] border-b border-stone-200 dark:border-white/[0.06] text-[11px] font-sans font-bold text-stone-600 dark:text-zinc-400 uppercase tracking-wider sticky top-0 backdrop-blur-md z-10">
-                        <div className="col-span-5">Issue & Affected Column</div>
-                        <div className="col-span-2">Severity & Impact</div>
-                        <div className="col-span-3">Suggested Remediation</div>
-                        <div className="col-span-2 text-right">Action / Status</div>
+                    <div
+                        className={cn(
+                            "hidden lg:grid items-center gap-4 px-6 py-3 bg-muted border-b border-border text-[11px] font-sans font-bold text-muted-foreground uppercase tracking-wider sticky top-0 z-10",
+                            ISSUE_LEDGER_TRACKS
+                        )}
+                    >
+                        <div className="min-w-0">Issue & Affected Column</div>
+                        <div className="min-w-0">Severity & Impact</div>
+                        <div className="min-w-0">Suggested Remediation</div>
+                        <div className="min-w-0 text-right whitespace-nowrap">Action / Status</div>
                     </div>
 
+                    <div
+                        key={filterStatus}
+                        className={cn(
+                            "divide-y divide-border",
+                            hasSwitchedFilterRef.current && "ledger-tab-panel-enter"
+                        )}
+                    >
                     {filteredIssues.length === 0 ? (
-                        <div className="py-12 text-center text-stone-500 dark:text-zinc-500 text-xs font-sans">
+                        <div className="py-12 text-center text-muted-foreground text-xs font-sans">
                             No issues matching current filter.
                         </div>
                     ) : (
@@ -579,14 +586,19 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                 <div
                                     key={issue.id}
                                     className={cn(
-                                        "px-5 sm:px-6 py-4 hover:bg-stone-100/60 dark:hover:bg-white/[0.02] transition-colors duration-150 group",
-                                        isRejected && "opacity-55 bg-stone-50/50 dark:bg-white/[0.01]"
+                                        "px-5 sm:px-6 py-4 hover:bg-accent transition-colors duration-150 group",
+                                        isRejected && "opacity-55 bg-muted"
                                     )}
                                 >
                                     {/* Desktop Grid Layout */}
-                                    <div className="grid grid-cols-1 md:grid-cols-12 items-start md:items-center gap-3.5 md:gap-4">
-                                        {/* Column 1: Issue & Column (5 cols) */}
-                                        <div className="md:col-span-5 flex items-start gap-3">
+                                    <div
+                                        className={cn(
+                                            "grid grid-cols-1 items-start lg:items-center gap-3.5 lg:gap-4",
+                                            ISSUE_LEDGER_TRACKS
+                                        )}
+                                    >
+                                        {/* Column 1: Issue & Column */}
+                                        <div className="min-w-0 flex items-start gap-3">
                                             {/* Severity Icon in Squircle */}
                                             <div className={cn(
                                                 "w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 transition-transform group-hover:scale-105",
@@ -600,16 +612,16 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
 
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="font-sans font-semibold text-sm text-stone-900 dark:text-white tracking-tight">
+                                                    <span className="font-sans font-semibold text-sm text-foreground tracking-tight">
                                                         {formatIssueType(issue.issue_type)}
                                                     </span>
                                                     {/* Target Column Pill */}
-                                                    <code className="text-[11px] font-mono bg-stone-100 dark:bg-white/[0.05] text-emerald-700 dark:text-emerald-300/90 border border-stone-200 dark:border-white/10 px-2 py-0.5 rounded-md shadow-2xs font-semibold">
+                                                    <code className="text-[11px] font-mono bg-muted text-success border border-border px-2 py-0.5 rounded-md font-semibold">
                                                         {issue.column || 'all_rows'}
                                                     </code>
                                                 </div>
 
-                                                <p className="text-xs text-stone-600 dark:text-zinc-400 mt-1 leading-relaxed font-sans line-clamp-2">
+                                                <p className="text-xs text-muted-foreground mt-1 leading-relaxed font-sans line-clamp-2">
                                                     {issue.description}
                                                 </p>
 
@@ -618,7 +630,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => setExpandedCodeId(isExpanded ? null : issue.id)}
-                                                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-sans font-medium text-stone-500 hover:text-emerald-600 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                                                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-sans font-medium text-muted-foreground hover:text-success transition-colors cursor-pointer"
                                                     >
                                                         <Code2 className="w-3 h-3" />
                                                         <span>{isExpanded ? 'Hide Code' : 'View Polars Code'}</span>
@@ -628,37 +640,37 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                             </div>
                                         </div>
 
-                                        {/* Column 2: Severity & Impact (2 cols) */}
-                                        <div className="md:col-span-2 flex flex-row md:flex-col items-center md:items-start justify-between md:justify-center gap-2">
+                                        {/* Column 2: Severity & Impact */}
+                                        <div className="min-w-0 flex flex-row lg:flex-col items-center lg:items-start justify-between lg:justify-center gap-2">
                                             {/* Severity Badge */}
                                             <span className={cn(
-                                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-sans font-bold uppercase tracking-[0.15em] border",
+                                                "inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px] font-sans font-bold uppercase tracking-[0.15em] border",
                                                 sev.badge
                                             )}>
-                                                <span className={cn("w-1.5 h-1.5 rounded-full", sev.dot)} />
+                                                <span className={cn("w-1.5 h-1.5 rounded-[2px]", sev.dot)} />
                                                 {issue.severity}
                                             </span>
 
                                             {/* Impact rows */}
-                                            <div className="text-xs text-stone-600 dark:text-zinc-400 font-sans">
-                                                <strong className="text-stone-900 dark:text-white font-semibold tabular-nums">{issue.affected_rows.toLocaleString()}</strong> rows
-                                                <span className="text-stone-500 dark:text-zinc-500 font-mono text-[11px] ml-1">({issue.affected_pct}%)</span>
+                                            <div className="text-xs text-muted-foreground font-sans">
+                                                <strong className="text-foreground font-semibold tabular-nums">{issue.affected_rows.toLocaleString()}</strong> rows
+                                                <span className="text-muted-foreground font-mono text-[11px] ml-1">({issue.affected_pct}%)</span>
                                             </div>
                                         </div>
 
-                                        {/* Column 3: Suggested Fix (3 cols) */}
-                                        <div className="md:col-span-3 text-xs text-stone-700 dark:text-zinc-300 font-sans leading-relaxed">
-                                            <span className="text-stone-500 dark:text-zinc-400 block text-[11px] uppercase font-mono font-semibold tracking-wider md:hidden mb-1">
+                                        {/* Column 3: Suggested Fix */}
+                                        <div className="min-w-0 text-xs text-foreground font-sans leading-relaxed break-words lg:pr-2">
+                                            <span className="text-muted-foreground block text-[11px] uppercase font-mono font-semibold tracking-wider lg:hidden mb-1">
                                                 Suggested Fix:
                                             </span>
                                             {issue.suggested_fix}
                                         </div>
 
-                                        {/* Column 4: Actions & Status (2 cols, right aligned) */}
-                                        <div className="md:col-span-2 flex items-center justify-end gap-2 shrink-0">
+                                        {/* Column 4: Actions & Status (right aligned) */}
+                                        <div className="min-w-0 flex flex-wrap items-center justify-start lg:justify-end gap-2 lg:justify-self-end">
                                             {/* ─── PENDING STATE BUTTONS ─── */}
                                             {!locked && isPending && (
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2">
                                                     {/* Tactile Approve Button */}
                                                     <TactileRowAction
                                                         actionType="approve"
@@ -680,7 +692,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                             {/* ─── APPROVED STATE BADGE ─── */}
                                             {isApproved && (
                                                 <div className="flex items-center gap-2">
-                                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-semibold shadow-[0_0_12px_-3px_rgba(16,185,129,0.3)]">
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-success/15 border border-success/40 text-success text-xs font-semibold">
                                                         <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                                                         <span>Approved</span>
                                                     </span>
@@ -689,7 +701,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                             type="button"
                                                             onClick={() => handleReject(issue.id)}
                                                             disabled={loading !== null}
-                                                            className="text-[11px] text-stone-500 hover:text-stone-800 dark:text-zinc-500 dark:hover:text-zinc-300 underline transition-colors cursor-pointer"
+                                                            className="text-[11px] text-muted-foreground hover:text-foreground underline transition-colors cursor-pointer"
                                                             title="Change decision to Reject"
                                                         >
                                                             Change
@@ -701,7 +713,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                             {/* ─── MODIFIED STATE BADGE ─── */}
                                             {isModified && (
                                                 <div className="flex items-center gap-2">
-                                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-700 dark:text-sky-300 text-xs font-semibold shadow-[0_0_12px_-3px_rgba(14,165,233,0.3)]">
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-brand/15 border border-brand/40 text-brand text-xs font-semibold">
                                                         <Code2 className="w-3.5 h-3.5 stroke-[2.2]" />
                                                         <span>Modified</span>
                                                     </span>
@@ -710,7 +722,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                             type="button"
                                                             onClick={() => handleReject(issue.id)}
                                                             disabled={loading !== null}
-                                                            className="text-[11px] text-stone-500 hover:text-stone-800 dark:text-zinc-500 dark:hover:text-zinc-300 underline transition-colors cursor-pointer"
+                                                            className="text-[11px] text-muted-foreground hover:text-foreground underline transition-colors cursor-pointer"
                                                             title="Change decision to Reject"
                                                         >
                                                             Reject
@@ -722,7 +734,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                             {/* ─── REJECTED STATE BADGE ─── */}
                                             {isRejected && (
                                                 <div className="flex items-center gap-2">
-                                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-stone-200/80 dark:bg-zinc-900/80 border border-stone-300 dark:border-white/10 text-stone-600 dark:text-zinc-400 text-xs font-medium">
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-secondary border border-border text-muted-foreground text-xs font-medium">
                                                         <X className="w-3.5 h-3.5 stroke-[2.5]" />
                                                         <span>Rejected</span>
                                                     </span>
@@ -731,7 +743,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                             type="button"
                                                             onClick={() => handleApprove(issue.id)}
                                                             disabled={loading !== null}
-                                                            className="text-[11px] text-stone-500 hover:text-emerald-600 dark:text-zinc-500 dark:hover:text-emerald-400 underline transition-colors cursor-pointer"
+                                                            className="text-[11px] text-muted-foreground hover:text-success underline transition-colors cursor-pointer"
                                                             title="Change decision to Approve"
                                                         >
                                                             Approve
@@ -742,7 +754,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
 
                                             {/* Locked Non-Pending Status */}
                                             {locked && isPending && (
-                                                <span className="text-xs text-stone-500 dark:text-zinc-500 font-mono">Pending (Locked)</span>
+                                                <span className="text-xs text-muted-foreground font-mono">Pending (Locked)</span>
                                             )}
                                         </div>
                                     </div>
@@ -758,11 +770,11 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                 transition={{ duration: 0.2 }}
                                                 className="overflow-hidden mt-3"
                                             >
-                                                <div className="p-3 rounded-xl bg-stone-100 dark:bg-zinc-950 border border-stone-200 dark:border-white/[0.08] shadow-inner space-y-2.5">
+                                                <div className="p-3 rounded-xl bg-muted border border-border space-y-2.5">
                                                     <div className="flex items-center justify-between gap-3">
-                                                        <div className="flex items-center gap-2.5 overflow-x-auto custom-scrollbar flex-1 font-mono text-xs text-emerald-700 dark:text-emerald-300">
-                                                            <span className="text-stone-500 dark:text-zinc-500 select-none"># Polars Transformation</span>
-                                                            <code className="text-stone-800 dark:text-zinc-200">{issue.fix_code}</code>
+                                                        <div className="flex items-center gap-2.5 overflow-x-auto custom-scrollbar flex-1 font-mono text-xs text-success">
+                                                            <span className="text-muted-foreground select-none"># Polars Transformation</span>
+                                                            <code className="text-foreground">{issue.fix_code}</code>
                                                         </div>
                                                         <div className="flex items-center gap-1.5 shrink-0">
                                                             {!locked && (
@@ -777,7 +789,7 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                                             setEditedNote(issue.user_note || '');
                                                                         }
                                                                     }}
-                                                                    className="px-2.5 py-1 rounded-lg text-[11px] font-sans font-medium bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/30 transition-colors cursor-pointer"
+                                                                    className="px-2.5 py-1 rounded-lg text-[11px] font-sans font-medium bg-brand/10 hover:bg-brand/20 text-brand border border-brand/40 transition-colors cursor-pointer"
                                                                 >
                                                                     {editingIssueId === issue.id ? 'Cancel Edit' : 'Edit Fix'}
                                                                 </button>
@@ -785,12 +797,12 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleCopyCode(issue.id, issue.fix_code)}
-                                                                className="px-2.5 py-1 rounded-lg text-[11px] font-sans font-medium bg-stone-200/70 hover:bg-stone-200 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-stone-700 dark:text-zinc-300 border border-stone-300 dark:border-white/10 flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                                                                className="px-2.5 py-1 rounded-lg text-[11px] font-sans font-medium bg-secondary hover:bg-accent text-foreground border border-border flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
                                                             >
                                                                 {copiedId === issue.id ? (
                                                                     <>
-                                                                        <CheckIcon className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                                                        <span className="text-emerald-700 dark:text-emerald-300">Copied</span>
+                                                                        <CheckIcon className="w-3 h-3 text-success" />
+                                                                        <span className="text-success">Copied</span>
                                                                     </>
                                                                 ) : (
                                                                     <>
@@ -803,13 +815,13 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                     </div>
 
                                                     {editingIssueId === issue.id && !locked && (
-                                                        <div className="pt-2 border-t border-stone-200 dark:border-white/[0.08] space-y-2">
+                                                        <div className="pt-2 border-t border-border space-y-2">
                                                             <textarea
                                                                 value={editedFixCode}
                                                                 onChange={(e) => setEditedFixCode(e.target.value)}
                                                                 rows={2}
                                                                 aria-label="Custom Polars remediation code"
-                                                                className="w-full p-2 rounded-lg text-xs font-mono bg-white dark:bg-zinc-900 border border-stone-300 dark:border-white/15 text-stone-900 dark:text-zinc-100 focus:outline-none focus:border-sky-500"
+                                                                className="w-full p-2 rounded-lg text-xs font-mono bg-card border border-border text-foreground focus:outline-none focus:border-brand/40"
                                                             />
                                                             <div className="flex flex-col sm:flex-row gap-2">
                                                                 <input
@@ -818,13 +830,13 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                                                     onChange={(e) => setEditedNote(e.target.value)}
                                                                     placeholder="Optional review note..."
                                                                     aria-label="Modification note"
-                                                                    className="flex-1 px-2.5 py-1 rounded-lg text-xs bg-white dark:bg-zinc-900 border border-stone-300 dark:border-white/15 text-stone-900 dark:text-zinc-100 focus:outline-none focus:border-sky-500"
+                                                                    className="flex-1 px-2.5 py-1 rounded-lg text-xs bg-card border border-border text-foreground focus:outline-none focus:border-brand/40"
                                                                 />
                                                                 <button
                                                                     type="button"
                                                                     disabled={isBusy || !editedFixCode.trim()}
                                                                     onClick={() => void handleSaveModify(issue.id)}
-                                                                    className="px-3 py-1 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white disabled:opacity-50 cursor-pointer shrink-0"
+                                                                    className="px-3 py-1 rounded-lg text-xs font-semibold bg-brand hover:bg-brand text-foreground disabled:opacity-50 cursor-pointer shrink-0"
                                                                 >
                                                                     {isBusy ? 'Saving...' : 'Save Modification'}
                                                                 </button>
@@ -839,19 +851,20 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                             );
                         })
                     )}
+                    </div>
                 </div>
 
                 {/* ─── 4.5 PAGINATION CONTROLS ────────────────────────────────────── */}
                 {filteredIssues.length > 0 && (
-                    <div className="bg-stone-100/60 dark:bg-white/[0.02] border-t border-stone-200 dark:border-white/[0.06] px-5 sm:px-7 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-stone-600 dark:text-zinc-400">
+                    <div className="bg-muted border-t border-border px-5 sm:px-7 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-muted-foreground">
                         <div className="flex items-center gap-2">
                             <span>
-                                Showing <strong className="text-stone-900 dark:text-white font-semibold tabular-nums">
+                                Showing <strong className="text-foreground font-semibold tabular-nums">
                                     {Math.min(filteredIssues.length, (currentPage - 1) * pageSize + 1)}–{Math.min(filteredIssues.length, currentPage * pageSize)}
-                                </strong> of <strong className="text-stone-900 dark:text-white font-semibold tabular-nums">{filteredIssues.length}</strong> issues
+                                </strong> of <strong className="text-foreground font-semibold tabular-nums">{filteredIssues.length}</strong> issues
                             </span>
                             <div className="hidden sm:flex items-center gap-1.5 ml-3">
-                                <span className="text-[11px] text-stone-500 dark:text-zinc-500">Per page:</span>
+                                <span className="text-[11px] text-muted-foreground">Per page:</span>
                                 {[15, 30, 50, 100].map(size => (
                                     <button
                                         key={size}
@@ -860,8 +873,8 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                         className={cn(
                                             "px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer",
                                             pageSize === size
-                                                ? "bg-stone-300 dark:bg-white/20 text-stone-900 dark:text-white"
-                                                : "text-stone-500 hover:text-stone-900 dark:text-zinc-500 dark:hover:text-zinc-300"
+                                                ? "bg-secondary text-foreground"
+                                                : "text-muted-foreground hover:text-foreground"
                                         )}
                                     >
                                         {size}
@@ -876,19 +889,19 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                     type="button"
                                     onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                                     disabled={currentPage === 1}
-                                    className="p-1 rounded-lg border border-stone-300 dark:border-white/10 hover:bg-stone-200/60 dark:hover:bg-white/[0.05] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                    className="p-1 rounded-lg border border-border hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                                     aria-label="Previous page"
                                 >
                                     <ChevronLeft className="w-4 h-4" />
                                 </button>
-                                <span className="px-2 text-xs font-medium tabular-nums text-stone-700 dark:text-zinc-300">
+                                <span className="px-2 text-xs font-medium tabular-nums text-foreground">
                                     Page {currentPage} of {totalPages}
                                 </span>
                                 <button
                                     type="button"
                                     onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                                     disabled={currentPage === totalPages}
-                                    className="p-1 rounded-lg border border-stone-300 dark:border-white/10 hover:bg-stone-200/60 dark:hover:bg-white/[0.05] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                    className="p-1 rounded-lg border border-border hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                                     aria-label="Next page"
                                 >
                                     <ChevronRight className="w-4 h-4" />
@@ -899,20 +912,20 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                 )}
 
                 {/* ─── 5. FOOTER & PRIMARY PROCEED ACTION ───────────────────────────── */}
-                <div className="bg-stone-50/60 dark:bg-white/[0.02] border-t border-stone-200 dark:border-white/[0.06] px-5 sm:px-7 py-4">
+                <div className="bg-muted border-t border-border px-5 sm:px-7 py-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         {/* Status Alert Indicator */}
                         <div className="flex items-center gap-3">
                             {hasPending ? (
-                                <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-medium shadow-[0_0_15px_-4px_rgba(245,158,11,0.2)]">
-                                    <div className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse" />
+                                <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-md bg-warning/10 border border-warning/40 text-warning text-xs sm:text-sm font-medium">
+                                    <div className="w-2 h-2 rounded-[2px] bg-warning animate-pulse" />
                                     <span>
-                                        <strong className="text-stone-900 dark:text-white font-semibold">{summary.pending}</strong> issue(s) pending review before locking dataset.
+                                        <strong className="text-foreground font-semibold">{summary.pending}</strong> issue(s) pending review before locking dataset.
                                     </span>
                                 </div>
                             ) : (
-                                <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-stone-200/80 border border-stone-300 text-stone-800 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-300 text-xs sm:text-sm font-medium shadow-xs">
-                                    <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                                <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-md bg-secondary border border-border text-foreground dark:bg-success/10 dark:border-success/40 dark:text-success text-xs sm:text-sm font-medium">
+                                    <ShieldCheck className="w-4 h-4 text-success" />
                                     <span>All issues reviewed! Dataset is ready to be locked and analyzed.</span>
                                 </div>
                             )}
@@ -922,14 +935,14 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                         <div>
                             {hasPending || locked ? (
                                 <div
-                                    className="inline-flex items-center gap-2.5 px-6 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-stone-200/80 dark:bg-zinc-900/80 text-stone-500 dark:text-zinc-500 border border-stone-300 dark:border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] cursor-not-allowed select-none"
+                                    className="inline-flex items-center gap-2.5 px-6 py-2.5 rounded-md text-xs sm:text-sm font-semibold bg-secondary text-muted-foreground border border-border cursor-not-allowed select-none"
                                     title="All pending issues must be approved or rejected before proceeding"
                                 >
-                                    <div className="w-5 h-5 rounded-md bg-stone-300/50 dark:bg-white/5 flex items-center justify-center text-stone-500 dark:text-zinc-500">
+                                    <div className="w-5 h-5 rounded-md bg-secondary flex items-center justify-center text-muted-foreground">
                                         <Lock className="w-3.5 h-3.5" />
                                     </div>
                                     <span>Lock & Proceed</span>
-                                    <span className="font-mono text-[11px] text-stone-500 dark:text-zinc-600">
+                                    <span className="font-mono text-[11px] text-muted-foreground">
                                         ({summary.pending} pending)
                                     </span>
                                 </div>
@@ -939,8 +952,8 @@ export const IssueLedger: React.FC<IssueLedgerProps> = ({
                                     disabled={loading !== null}
                                     loading={loading === 'lock'}
                                     trailingIcon={
-                                        <span className="cta-arrow-badge flex h-5 w-5 items-center justify-center rounded-full bg-white text-[#800000] dark:bg-black dark:text-white transition-transform duration-200 group-hover:translate-x-0.5 shrink-0 shadow-xs">
-                                            <ArrowRight className="!h-3 !w-3 stroke-[3] text-[#800000] dark:text-white" />
+                                        <span className="cta-arrow-badge flex h-5 w-5 items-center justify-center rounded-[4px] bg-card text-brand transition-transform duration-200 group-hover:translate-x-0.5 shrink-0">
+                                            <ArrowRight className="!h-3 !w-3 stroke-[3] text-brand" />
                                         </span>
                                     }
                                 >

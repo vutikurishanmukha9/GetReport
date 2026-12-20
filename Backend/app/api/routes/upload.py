@@ -3,19 +3,26 @@ Upload Route — Single-Pass Zero-Copy Ingestion Endpoint.
 """
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks, Request, Depends
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter, ValidationError
+from contextlib import contextmanager
+import io
 import logging
 import os
 import re
 import hashlib
+import shutil
 import uuid
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from app.core.limiter import limiter, UPLOAD_LIMIT
+from app.core.limiter import limiter, UPLOAD_LIMIT, STATUS_LIMIT
 from app.core.config import settings
 from app.core.auth import verify_api_key, get_authenticated_owner_id
+from app.core.file_validation import verify_header_bytes
 from app.services.task_manager import title_task_manager
 from app.services.storage import get_storage_provider
 from app.core.task_dispatcher import dispatch_task
+from app.services.dataset_join import JoinRelationship, MAX_JOIN_ROWS, join_related_datasets
 
 storage = get_storage_provider()
 logger = logging.getLogger(__name__)
@@ -34,6 +41,7 @@ class TaskResponse(BaseModel):
     message: str
 
 class BatchTaskResponse(BaseModel):
+    batch_id: str
     task_ids: list[str]
     tasks: list[dict]
     message: str
@@ -68,6 +76,14 @@ async def _validate_upload_sizes(files: list[UploadFile]) -> None:
         total_size += await _ensure_file_size(file)
         if total_size > max_bytes:
             raise HTTPException(413, f"Combined upload too large. Max total size: {settings.MAX_UPLOAD_SIZE_MB}MB")
+
+
+def _safe_upload_name(filename: str | None) -> str:
+    if not filename or not filename.strip():
+        raise HTTPException(400, "Missing filename.")
+    if not filename.lower().endswith(ALLOWED_EXTENSIONS_TUPLE):
+        raise HTTPException(400, f"Invalid file type for '{filename}'.")
+    return re.sub(r'[^a-zA-Z0-9_.-]', '_', os.path.basename(filename))
 
 
 @router.post("/upload", response_model=TaskResponse)
@@ -110,23 +126,13 @@ async def upload_file(
         # Start Inspection Task (Phase 1) - VIA UNIFIED TASK DISPATCHER (ARQ / In-Memory)
         await dispatch_task("app.tasks.inspect_file", task_id, file_ref, safe_filename)
 
-        # Schedule cleanup for old reports and stale uploads (VULN-01: Lazy Cleanup max once per hour)
-        from app.services.cleanup import cleanup_old_files
+        # Schedule cleanup of temporary uploads at most once per hour.
         import time
 
         global _last_cleanup_time
-        try:
-            _last_cleanup_time
-        except NameError:
-            _last_cleanup_time = 0
-
         now = time.time()
         if now - _last_cleanup_time > 3600:
-            output_dir = os.path.join(os.getcwd(), "outputs")
-            temp_uploads_dir = os.path.abspath("temp_uploads")
-            background_tasks.add_task(cleanup_old_files, output_dir, 86400)
             background_tasks.add_task(storage.purge_stale_files, 86400)
-            background_tasks.add_task(cleanup_old_files, temp_uploads_dir, 86400)
             _last_cleanup_time = now
 
         return TaskResponse(
@@ -159,41 +165,108 @@ async def upload_files_batch(
     if len(files) > 10:
         raise HTTPException(400, "Batch upload limit is 10 files per request.")
 
-    # Enforce aggregate file size limit across all files in batch
     await _validate_upload_sizes(files)
+    filenames = [_safe_upload_name(file.filename) for file in files]
 
     task_ids = []
     task_details = []
     batch_id = f"batch_{uuid.uuid4().hex[:12]}"
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    caller_owner_id = get_authenticated_owner_id(request)
+    staged = []
+    unclaimed_refs = set()
 
-    for file in files:
-        if not file.filename or not file.filename.strip():
-            raise HTTPException(400, "Missing filename in batch upload.")
-        if not file.filename.lower().endswith(ALLOWED_EXTENSIONS_TUPLE):
-            raise HTTPException(400, f"Invalid file type for '{file.filename}'.")
+    try:
+        # Stage the whole batch before creating jobs. Storage validates signatures
+        # and byte limits as it streams each input.
+        for file, filename in zip(files, filenames):
+            file_ref, file_hash, _ = await storage.save_upload_streaming(file, filename, max_bytes)
+            staged.append((filename, file_ref, file_hash))
+            unclaimed_refs.add(file_ref)
 
-        base_name = os.path.basename(file.filename)
-        safe_filename = re.sub(r'[^a-zA-Z0-9_.-]', '_', base_name) or "unnamed_file.csv"
+        started = 0
+        for filename, file_ref, file_hash in staged:
+            details = {"batch_id": batch_id, "filename": filename, "file_hash": file_hash[:12]}
+            task_id = None
+            try:
+                task_id = await title_task_manager.create_job_async(
+                    filename, batch_id=batch_id, file_hash=file_hash, owner_id=caller_owner_id,
+                )
+                details["task_id"] = task_id
+                task_ids.append(task_id)
+                # Once dispatch is attempted the worker may own the file, even
+                # if the queue response fails. The storage expiry handles leftovers.
+                unclaimed_refs.discard(file_ref)
+                await dispatch_task("app.tasks.inspect_file", task_id, file_ref, filename)
+                started += 1
+            except Exception:
+                logger.exception("Could not start batch upload job for %s", filename)
+                details["error"] = "Could not start file inspection."
+                if task_id:
+                    try:
+                        await title_task_manager.fail_job_async(task_id, details["error"])
+                    except Exception:
+                        logger.exception("Could not mark batch job %s as failed", task_id)
+            task_details.append(details)
+    finally:
+        for file_ref in unclaimed_refs:
+            try:
+                await run_in_threadpool(storage.delete, file_ref)
+            except Exception:
+                logger.exception("Could not clean up a staged batch upload")
 
-        file_ref, file_hash, total_bytes = await storage.save_upload_streaming(
-            file,
-            safe_filename,
-            max_bytes
-        )
-
-        caller_owner_id = get_authenticated_owner_id(request)
-        task_id = await title_task_manager.create_job_async(safe_filename, batch_id=batch_id, file_hash=file_hash, owner_id=caller_owner_id)
-        await dispatch_task("app.tasks.inspect_file", task_id, file_ref, safe_filename)
-
-        task_ids.append(task_id)
-        task_details.append({"task_id": task_id, "batch_id": batch_id, "filename": safe_filename, "file_hash": file_hash[:12]})
+    if not task_ids:
+        raise HTTPException(503, "Could not create jobs for the batch.")
 
     return BatchTaskResponse(
+        batch_id=batch_id,
         task_ids=task_ids,
         tasks=task_details,
-        message=f"Uploaded {len(files)} files successfully under Batch '{batch_id}'. Inspection tasks started."
+        message=f"Started inspection for {started} of {len(files)} files in batch '{batch_id}'.",
     )
+
+
+@router.get("/upload/batch/{batch_id}")
+@limiter.limit(STATUS_LIMIT)
+async def batch_upload_status(request: Request, batch_id: str, _auth: None = Depends(verify_api_key)):
+    from app.db import get_async_db_connection
+
+    if not re.fullmatch(r"batch_[a-f0-9]{12}", batch_id):
+        raise HTTPException(404, "Audit batch not found.")
+    owner = get_authenticated_owner_id(request)
+    async with get_async_db_connection() as conn:
+        query = "SELECT task_id, filename, status, progress, message, error FROM jobs WHERE batch_id = ?"
+        if owner is not None:
+            cursor = await conn.execute(query + " AND owner_id = ? ORDER BY created_at, filename", (batch_id, owner))
+        else:
+            cursor = await conn.execute(query + " AND owner_id IS NULL ORDER BY created_at, filename", (batch_id,))
+        rows = await cursor.fetchall()
+    if not rows:
+        raise HTTPException(404, "Audit batch not found.")
+    return {"batch_id": batch_id, "tasks": [dict(row) for row in rows]}
+
+
+@contextmanager
+def _stage_dataset(file: UploadFile, filename: str):
+    file.file.seek(0)
+    header = file.file.read(16)
+    if header:
+        verify_header_bytes(header, filename)
+    file.file.seek(0)
+
+    with TemporaryDirectory(prefix="getreport-headers-") as directory:
+        suffix = ".tsv.gz" if filename.lower().endswith(".tsv.gz") else Path(filename).suffix
+        path = Path(directory) / f"dataset{suffix}"
+        with path.open("wb") as staged:
+            shutil.copyfileobj(file.file, staged, length=64 * 1024)
+        yield path
+
+
+def _inspect_file_headers(file: UploadFile, filename: str) -> list[str]:
+    from app.services.data_processing import read_dataset_headers
+
+    with _stage_dataset(file, filename) as path:
+        return read_dataset_headers(str(path)) if path.stat().st_size else []
 
 
 @router.post("/upload/inspect-headers")
@@ -207,39 +280,86 @@ async def inspect_uploaded_headers(
     Lightweight pre-flight endpoint to extract column headers from staged files.
     Allows frontend to present smart column dropdowns and auto-detect join keys.
     """
-    import io
-    import polars as pl
+    from app.services.data_processing import _build_unique_snake_columns
 
     if not files:
         raise HTTPException(400, "No files provided.")
     if len(files) > 5:
         raise HTTPException(400, "Maximum 5 files allowed.")
 
+    await _validate_upload_sizes(files)
+    filenames = [_safe_upload_name(file.filename) for file in files]
     results = []
-    for file in files:
-        fname = file.filename or "unnamed_file.csv"
-        chunk = await file.read(64 * 1024)
-        if not chunk:
-            results.append({"filename": fname, "columns": []})
-            continue
-
-        cols = []
+    for file, filename in zip(files, filenames):
         try:
-            buf = io.BytesIO(chunk)
-            df_sample = pl.read_csv(buf, n_rows=1)
-            cols = df_sample.columns
+            columns = await run_in_threadpool(_inspect_file_headers, file, filename)
+        except HTTPException:
+            raise
         except Exception:
-            try:
-                text = chunk.decode("utf-8", errors="replace")
-                first_line = text.splitlines()[0]
-                sep = "\t" if "\t" in first_line else (";" if ";" in first_line else ",")
-                cols = [c.strip().strip('"').strip("'") for c in first_line.split(sep) if c.strip()]
-            except Exception:
-                cols = []
-
-        results.append({"filename": fname, "columns": cols})
+            logger.debug("Could not inspect headers for %s", filename, exc_info=True)
+            columns = []
+        results.append({
+            "filename": file.filename,
+            "columns": columns,
+            "join_columns": list(_build_unique_snake_columns(columns).values()),
+        })
 
     return {"files": results}
+
+
+async def _load_join_inputs(files: list[UploadFile]):
+    from app.services.data_processing import ParseError, load_dataframe
+
+    if not 2 <= len(files) <= 5:
+        raise HTTPException(400, "Select between 2 and 5 datasets for joined analysis.")
+    await _validate_upload_sizes(files)
+    filenames = [_safe_upload_name(file.filename) for file in files]
+    if len(set(filenames)) != len(filenames):
+        raise HTTPException(400, "Join files must have distinct filenames. Rename the duplicate files and try again.")
+
+    def read(file: UploadFile, filename: str):
+        with _stage_dataset(file, filename) as path:
+            return load_dataframe(str(path), preserve_values=True)
+
+    sources = []
+    for file, filename in zip(files, filenames):
+        try:
+            frame = await run_in_threadpool(read, file, filename)
+        except ParseError as exc:
+            raise HTTPException(400, f"Could not read '{file.filename}': {exc}") from exc
+        sources.append((filename, frame))
+    return sources
+
+
+def _parse_relationships(relationships: str) -> list[JoinRelationship]:
+    try:
+        return TypeAdapter(list[JoinRelationship]).validate_json(relationships)
+    except ValidationError as exc:
+        raise HTTPException(400, "Provide a valid relationship for each dataset.") from exc
+
+
+async def _join_explicit(files: list[UploadFile], relationships: str):
+    plan = _parse_relationships(relationships)
+    sources = await _load_join_inputs(files)
+    try:
+        joined, preview = await run_in_threadpool(join_related_datasets, sources, plan)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    for entry, file in zip(preview["files"], files):
+        entry["filename"] = file.filename
+    return joined, preview
+
+
+@router.post("/upload/join/preview")
+@limiter.limit(UPLOAD_LIMIT)
+async def preview_join(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    relationships: str = Form(...),
+    _auth: None = Depends(verify_api_key),
+):
+    _, preview = await _join_explicit(files, relationships)
+    return preview
 
 
 @router.post("/upload/join", response_model=TaskResponse)
@@ -253,150 +373,98 @@ async def upload_and_join_files(
     right_on: str | None = Form(None),
     key_mapping: str | None = Form(None),
     join_type: str = Form("inner"),
+    relationships: str | None = Form(None),
     _auth: None = Depends(verify_api_key),
 ):
-    """
-    Ingests multiple files, joins them on a primary key or asymmetric keys, and starts inspection on the joined dataset.
-    """
-    from app.services.data_processing import load_dataframe, join_datasets
-    import io
-    import json
+    """Validate the join and start inspection on its type-preserving output."""
+    from app.services.data_processing import _to_snake_case, join_datasets
 
-    if not files or len(files) < 2:
-        raise HTTPException(400, "At least 2 files are required for a joined analysis.")
-
-    if len(files) > 5:
-        raise HTTPException(400, "Maximum 5 files allowed for joined analysis.")
-
-    # Disallow 'cross' join to prevent denial of service via memory exhaustion
-    if join_type not in {"inner", "left", "full", "outer", "semi", "anti"}:
-        raise HTTPException(400, "Invalid join type. Note: Cartesian 'cross' joins are disabled for resource protection.")
-
-    # Parse key_mapping if provided as JSON string and align raw vs sanitized filenames
-    parsed_key_mapping: dict[str, str] | None = None
-    if key_mapping:
+    fk_checks = []
+    fk_note = ""
+    if relationships is not None:
+        joined_df, _ = await _join_explicit(files, relationships)
+        label = "mapped"
+    else:
+        # Retain the common-key and two-sided API for existing clients. An
+        # explicit common key takes precedence over any previously inferred map.
+        if join_type not in {"inner", "left", "full", "outer", "semi", "anti"}:
+            raise HTTPException(400, "Invalid join type.")
+        dfs_map = dict(await _load_join_inputs(files))
+        names = list(dfs_map)
+        selected = {}
+        if join_key is not None:
+            selected = dict.fromkeys(names, join_key)
+        elif left_on is not None or right_on is not None:
+            if not left_on or not right_on:
+                raise HTTPException(400, "Select both columns for the relationship.")
+            selected = {names[0]: left_on, names[1]: right_on}
+        if join_key is None and key_mapping:
+            try:
+                raw_mapping = TypeAdapter(dict[str, str]).validate_json(key_mapping)
+                mapped = {_safe_upload_name(name): key for name, key in raw_mapping.items()}
+            except ValidationError as exc:
+                raise HTTPException(400, "Invalid join key mapping.") from exc
+            selected = {**mapped, **selected}
+        for name, key in selected.items():
+            if name not in dfs_map:
+                raise HTTPException(400, f"Join dataset '{name}' is missing.")
+            if key not in dfs_map[name].columns:
+                key = _to_snake_case(key)
+                if key not in dfs_map[name].columns:
+                    raise HTTPException(400, f"Join column '{selected[name]}' is missing from '{name}'.")
+                selected[name] = key
         try:
-            raw_map = json.loads(key_mapping)
-            if isinstance(raw_map, dict):
-                parsed_key_mapping = {}
-                for raw_k, raw_v in raw_map.items():
-                    key_str = str(raw_k)
-                    val_str = str(raw_v)
-                    parsed_key_mapping[key_str] = val_str
-                    safe_k = re.sub(r'[^a-zA-Z0-9_.-]', '_', os.path.basename(key_str)) or "unnamed_file.csv"
-                    parsed_key_mapping[safe_k] = val_str
-        except Exception:
-            parsed_key_mapping = None
-
-    # Enforce aggregate file size limit across all files being joined
-    await _validate_upload_sizes(files)
-
-    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    dfs_map = {}
-    temp_files_to_remove = []
-
-    try:
-        for file in files:
-            if not file.filename or not file.filename.strip():
-                raise HTTPException(400, "Missing filename in join upload.")
-            if not file.filename.lower().endswith(ALLOWED_EXTENSIONS_TUPLE):
-                raise HTTPException(400, f"Invalid file type for '{file.filename}'.")
-
-            base_name = os.path.basename(file.filename)
-            safe_filename = re.sub(r'[^a-zA-Z0-9_.-]', '_', base_name) or "unnamed_file.csv"
-
-            file_ref, file_hash, total_bytes = await storage.save_upload_streaming(
-                file,
-                safe_filename,
-                max_bytes
+            joined_df = await run_in_threadpool(
+                join_datasets, dfs_map, how=join_type, key_mapping=selected, preserve_values=True,
             )
-            temp_files_to_remove.append(file_ref)
-
-            df = await run_in_threadpool(load_dataframe, storage.get_absolute_path(file_ref))
-            dfs_map[safe_filename] = df
-
-        # Perform Multi-Dataset Join asynchronously in threadpool with smart key resolution
-        joined_df = await run_in_threadpool(
-            join_datasets,
-            dfs_map,
-            join_key=join_key,
-            how=join_type,
-            left_on=left_on,
-            right_on=right_on,
-            key_mapping=parsed_key_mapping,
-        )
-
-        if joined_df.height == 0:
-            key_desc = f"'{join_key}'" if join_key else f"left='{left_on}', right='{right_on}'"
-            raise HTTPException(400, f"Joined dataset resulted in 0 rows. Verify join key ({key_desc}) and join mode '{join_type}'.")
-
-        # Guard against quadratic explosion / memory exhaustion
-        if joined_df.height > 500_000:
-            raise HTTPException(400, f"Joined dataset produced {joined_df.height:,} rows, exceeding safety limit (500,000 rows).")
-
-        # Evaluate referential integrity between source tables when explicit keys are provided
-        fk_note = ""
-        fk_checks = []
-        try:
+        except KeyError as exc:
+            raise HTTPException(400, str(exc).strip("'")) from exc
+        label = join_type
+        # Preserve the referential-integrity notice used by legacy clients.
+        if names[0] in selected and names[1] in selected:
             from app.services.foreign_key_integrity import detect_foreign_key_violations
-            table_names = list(dfs_map.keys())
-            if len(table_names) >= 2 and (join_key or (left_on and right_on)):
-                parent_name, child_name = table_names[0], table_names[1]
-                pk_col = join_key or left_on
-                fk_col = join_key or right_on
-                parent_df, child_df = dfs_map[parent_name], dfs_map[child_name]
-                if pk_col in parent_df.columns and fk_col in child_df.columns:
-                    fk_res = await run_in_threadpool(
-                        detect_foreign_key_violations,
-                        parent_df,
-                        child_df,
-                        pk_col,
-                        fk_col,
-                        parent_name,
-                        child_name,
-                    )
-                    fk_checks.append(fk_res)
-                    orphans = int(fk_res.get("orphan_count", fk_res.get("orphan_fk_rows", 0)) or 0)
-                    if orphans > 0:
-                        fk_note = f" Referential integrity notice: {orphans:,} unmatched foreign-key row(s)."
-        except Exception as fk_err:
-            logger.debug("Non-blocking FK integrity check skipped on /upload/join: %s", fk_err)
 
-        # Save joined dataframe as CSV
-        joined_filename = f"joined_{join_type}_{uuid.uuid4().hex[:8]}.csv"
-        csv_bytes = io.BytesIO()
-        await run_in_threadpool(joined_df.write_csv, csv_bytes)
-        csv_bytes.seek(0)
-
-        file_hash = hashlib.sha256(csv_bytes.getvalue()).hexdigest()
-        caller_owner_id = get_authenticated_owner_id(request)
-        task_id = await title_task_manager.create_job_async(joined_filename, file_hash=file_hash, owner_id=caller_owner_id)
-        if fk_checks:
+            parent, child = names[:2]
             try:
-                await title_task_manager.update_result_async(task_id, {"fk_integrity": fk_checks})
+                fk_result = await run_in_threadpool(
+                    detect_foreign_key_violations,
+                    dfs_map[parent], dfs_map[child],
+                    selected[parent], selected[child], parent, child,
+                )
+                fk_checks.append(fk_result)
+                orphans = fk_result.get("orphan_count") or fk_result.get("orphan_fk_rows") or 0
+                if orphans:
+                    fk_note = f" Referential integrity notice: {orphans:,} unmatched foreign-key row(s)."
             except Exception:
-                pass
+                logger.debug("Could not evaluate join referential integrity", exc_info=True)
 
-        joined_file_ref = storage.save_upload(csv_bytes, joined_filename)
-        await dispatch_task("app.tasks.inspect_file", task_id, joined_file_ref, joined_filename)
+    if joined_df.is_empty():
+        raise HTTPException(400, "The join produced no rows. Check the selected columns or change the join type.")
+    if joined_df.height > MAX_JOIN_ROWS:
+        raise HTTPException(400, f"The joined dataset exceeds the {MAX_JOIN_ROWS:,}-row limit.")
 
-        key_info = join_key or (f"{left_on} ⇄ {right_on}" if left_on and right_on else "auto-detected key")
-        return TaskResponse(
-            task_id=task_id,
-            message=f"Successfully joined {len(files)} files on {key_info} ({join_type} join). Inspection started.{fk_note}"
-        )
-
-    except KeyError as ke:
-        raise HTTPException(400, str(ke).strip("'"))
-    except HTTPException:
+    buffer = io.BytesIO()
+    await run_in_threadpool(joined_df.write_parquet, buffer)
+    file_hash = hashlib.sha256(buffer.getbuffer()).hexdigest()
+    filename = f"joined_{label}_{uuid.uuid4().hex[:8]}.parquet"
+    owner = get_authenticated_owner_id(request)
+    file_ref = await run_in_threadpool(storage.save_upload, buffer, filename)
+    try:
+        task_id = await title_task_manager.create_job_async(filename, file_hash=file_hash, owner_id=owner)
+    except Exception:
+        await run_in_threadpool(storage.delete, file_ref)
         raise
-    except Exception as e:
-        logger.error(f"Joined upload failed: {str(e)}", exc_info=True)
-        raise HTTPException(500, "Joined upload failed due to an internal server error.")
-    finally:
-        # Clean up intermediate staged component files
-        for tmp_ref in temp_files_to_remove:
-            try:
-                storage.delete(tmp_ref)
-            except Exception:
-                pass
+    if fk_checks:
+        try:
+            await title_task_manager.update_result_async(task_id, {"fk_integrity": fk_checks})
+        except Exception:
+            logger.debug("Could not save join referential integrity", exc_info=True)
+    try:
+        await dispatch_task("app.tasks.inspect_file", task_id, file_ref, filename)
+    except Exception:
+        await title_task_manager.fail_job_async(task_id, "Could not start joined dataset inspection.")
+        raise
+    return TaskResponse(
+        task_id=task_id,
+        message=f"Joined {len(files)} datasets. Inspection started.{fk_note}",
+    )

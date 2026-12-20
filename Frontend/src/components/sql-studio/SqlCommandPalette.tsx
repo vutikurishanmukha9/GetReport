@@ -44,19 +44,19 @@ export function SqlCommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="overflow-hidden p-0 shadow-xl max-w-xl border-stone-300 dark:border-white/15 bg-white dark:bg-[#11131B]">
+      <DialogContent className="overflow-hidden p-0 max-w-xl border-border bg-card">
         <DialogTitle className="sr-only">SQL Studio Command Palette</DialogTitle>
         <DialogDescription className="sr-only">
           Search DuckDB columns, SQL recipes, saved KPIs, query history, and studio commands.
         </DialogDescription>
-        <Command className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-stone-500 dark:[&_[cmdk-group-heading]]:text-zinc-400">
+        <Command className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground">
           <CommandInput placeholder="Search columns, recipes, saved KPIs, or actions..." className="font-mono text-xs" />
           <CommandList>
             <CommandEmpty>No matching SQL commands or columns.</CommandEmpty>
 
             <CommandGroup heading="Studio Actions">
               <CommandItem onSelect={() => closeAnd(() => onRunAction("run"))}>
-                <Play className="mr-2 h-3.5 w-3.5 text-[#800000] dark:text-emerald-400" />
+                <Play className="mr-2 h-3.5 w-3.5 text-brand dark:text-success" />
                 <span>Run Query</span>
                 <CommandShortcut>Ctrl+Enter</CommandShortcut>
               </CommandItem>
@@ -83,7 +83,7 @@ export function SqlCommandPalette({
                       key={`cmd-col-${col.name}`}
                       onSelect={() => closeAnd(() => onInsertSnippet(quoteSqlIdentifier(col.name)))}
                     >
-                      <Columns3 className="mr-2 h-3.5 w-3.5 text-stone-500" />
+                      <Columns3 className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
                       <span className="font-mono text-xs">{col.name}</span>
                       <CommandShortcut>{col.type}</CommandShortcut>
                     </CommandItem>
@@ -101,7 +101,7 @@ export function SqlCommandPalette({
                       key={`cmd-recipe-${recipe.id}`}
                       onSelect={() => closeAnd(() => onLoadAndRunSql(recipe.sql, false))}
                     >
-                      <Code2 className="mr-2 h-3.5 w-3.5 text-[#800000] dark:text-emerald-400" />
+                      <Code2 className="mr-2 h-3.5 w-3.5 text-brand dark:text-success" />
                       <span>{recipe.label}</span>
                     </CommandItem>
                   ))}
@@ -118,7 +118,7 @@ export function SqlCommandPalette({
                       key={`cmd-kpi-${gq.id}`}
                       onSelect={() => closeAnd(() => onLoadAndRunSql(gq.sql_query, true))}
                     >
-                      <BookMarked className="mr-2 h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      <BookMarked className="mr-2 h-3.5 w-3.5 text-warning" />
                       <span className="truncate">{gq.question}</span>
                     </CommandItem>
                   ))}
@@ -135,7 +135,7 @@ export function SqlCommandPalette({
                       key={`cmd-hist-${item.id}`}
                       onSelect={() => closeAnd(() => onLoadAndRunSql(item.sql, false))}
                     >
-                      <History className="mr-2 h-3.5 w-3.5 text-stone-400" />
+                      <History className="mr-2 h-3.5 w-3.5 text-muted-foreground" />
                       <span className="font-mono text-xs truncate">{item.sql}</span>
                     </CommandItem>
                   ))}

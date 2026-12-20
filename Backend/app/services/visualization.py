@@ -1,7 +1,9 @@
 from __future__ import annotations
+from typing import Any
 import logging
 import io
 import base64
+import re
 import polars as pl
 import numpy as np
 import matplotlib
@@ -284,7 +286,8 @@ def generate_charts(df: pl.DataFrame) -> tuple[dict[str, str], list[str]]:
     plot_cats = [
         c for c in cat_cols 
         if 2 <= df[c].n_unique() <= 20 
-        and not any(k in c.lower() for k in ("constant", "zero_var", "id", "key", "token"))
+        and not re.search(r"(?:^|_)id(?:$|_)", c.lower())
+        and not any(k in c.lower() for k in ("constant", "zero_var", "key", "token"))
     ]
     for col in plot_cats[:3]:
         try:
@@ -648,7 +651,8 @@ def generate_interactive_charts(df: pl.DataFrame) -> dict[str, Any]:
     plot_cats = [
         c for c in cat_cols 
         if 2 <= df[c].n_unique() <= 20 
-        and not any(k in c.lower() for k in ("constant", "zero_var", "id", "key", "token"))
+        and not re.search(r"(?:^|_)id(?:$|_)", c.lower())
+        and not any(k in c.lower() for k in ("constant", "zero_var", "key", "token"))
     ]
     for col in plot_cats[:3]:
         try:

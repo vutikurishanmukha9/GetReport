@@ -28,6 +28,8 @@ def test_benchmark_counts_expected_codes_and_false_fixes() -> None:
     assert report["per_code"]["masked_null"] == expected
     assert report["per_cell_code"]["masked_null"] == expected
     assert report["false_fix_rate"] == 0.5
+    assert report["rows_scanned"] == 3
+    assert report["false_fix_rate_all_rows"] == 1 / 3
     assert report["protect_rows"] == 1
     assert report["protect_integrity_rate"] == 0
 

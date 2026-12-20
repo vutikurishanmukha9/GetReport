@@ -34,7 +34,7 @@ def detect_foreign_key_violations(
     parent_pks = primary_df.select(pl.col(pk_col).drop_nulls()).unique()
 
     # Join child with parent to find orphans
-    orphans = foreign_df.filter(
+    orphans = foreign_df.select(fk_col).filter(
         pl.col(fk_col).is_not_null()
     ).join(
         parent_pks, left_on=fk_col, right_on=pk_col, how="anti"
@@ -46,8 +46,11 @@ def detect_foreign_key_violations(
     if orphan_count > 0:
         sample_orphan_keys = orphans[fk_col].head(10).to_list()
         fix_code = (
-            f"# Filter out orphaned records not in {primary_name} ({pk_col})\n"
-            f"{foreign_name} = {foreign_name}.join({primary_name}.select('{pk_col}'), left_on='{fk_col}', right_on='{pk_col}', how='semi')"
+            f"{foreign_name} = {foreign_name}.join(\n"
+            f"    {primary_name}.select(pl.col({pk_col!r}).append(pl.lit(None))),\n"
+            f"    left_on={fk_col!r}, right_on={pk_col!r}, how='semi',\n"
+            f"    nulls_equal=True, maintain_order='left',\n"
+            f")"
         )
 
         return {

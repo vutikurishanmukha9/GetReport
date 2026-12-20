@@ -113,3 +113,7 @@ metabase
 plugins/
 claude-plugins-official/
 GETREPORT_COMPLETE_ANALYSIS.md
+BACKEND_SERVICES_AUDIT.md
+BACKEND_SERVICES_REVIEW.md
+
+docs

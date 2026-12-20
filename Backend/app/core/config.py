@@ -1,8 +1,12 @@
 import os
 import sys
 
-os.environ.setdefault("LOKY_MAX_CPU_COUNT", str(os.cpu_count() or 4))
+os.environ.setdefault("LOKY_MAX_CPU_COUNT", str(min(os.cpu_count() or 2, 4)))
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -19,9 +23,18 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_DEFAULT: str = "60/minute"
     MAX_UPLOAD_SIZE_MB: int = 50
+    SNOWFLAKE_MAX_EXTRACT_MB: int = Field(default=32, ge=1, le=150)
     
     # ─── Environment & Runtime Governance ────────────────────────────────
     ENVIRONMENT: str = "development" # "development", "staging", "production"
+    @property
+    def local_code_execution_allowed(self) -> bool:
+        return self.ENABLE_CODE_EXECUTION and self.is_local_execution_environment
+
+    @property
+    def is_local_execution_environment(self) -> bool:
+        return not os.environ.get("RENDER") and self.ENVIRONMENT.strip().lower() in {"development", "test"}
+
     REQUIRE_DURABLE_JOBS: bool = False # If True or in production, queue fails closed if Redis is offline
     ENABLE_CODE_EXECUTION: bool = False # Secure default: arbitrary python execution disabled
     
@@ -33,6 +46,15 @@ class Settings(BaseSettings):
     REQUIRE_AUTH: bool = False
     # Secret used for Snowflake vault key derivation. Must be configured for persistent deployments.
     SECRET_KEY: str = ""
+    # Enable explicitly behind a proxy that authenticates users and replaces incoming identity headers.
+    TRUST_IDENTITY_HEADERS: bool | None = None
+
+    @property
+    def trust_identity_headers(self) -> bool:
+        if self.TRUST_IDENTITY_HEADERS is None:
+            return self.is_local_execution_environment
+        return self.TRUST_IDENTITY_HEADERS
+    TRUST_CF_CONNECTING_IP: bool = True
     
     # Max length for chat questions (prompt injection mitigation)
     MAX_CHAT_QUESTION_LENGTH: int = 500
@@ -63,6 +85,10 @@ class Settings(BaseSettings):
 
     # ─── Memory & Resource Limits ────────────────────────────────────────
     POLARS_MAX_THREADS: int = 2
+    DUCKDB_MEMORY_LIMIT: str = "192MB"
+    MAX_ARROW_CACHE_MB: int = 128
+    MAX_DATASET_CACHE_ITEMS: int = 8
+    UNSUPERVISED_MAX_SAMPLE_ROWS: int = 25000
     MAX_CHARTS_PER_REPORT: int = 8
     CHART_DPI: int = 96
 

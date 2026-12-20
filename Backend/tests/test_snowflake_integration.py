@@ -5,24 +5,35 @@ batch normalization, out-of-core profiling, and mock driver streaming.
 """
 from __future__ import annotations
 
+import asyncio
 import decimal
 import os
+import sys
 import tempfile
+from contextlib import nullcontext
+from unittest.mock import AsyncMock
 import pyarrow as pa
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from app.services.snowflake.driver import MockSnowflakeDriver
+from app.services.snowflake.driver import (
+    MockSnowflakeDriver,
+    RealSnowflakeDriver,
+    SnowflakeConnectorUnavailable,
+    get_snowflake_driver,
+)
 from app.services.snowflake.executor import (
     QueryCancelledException,
     execute_and_stream_snowflake,
 )
 from app.services.snowflake.profiler import profile_parquet_out_of_core
 from app.services.snowflake.query_guard import (
+    normalize_account_identifier,
     quote_ident,
     validate_account_identifier,
     validate_sql_query,
+    uses_table_sampling,
 )
 from app.services.snowflake.schema import (
     compile_target_arrow_schema,
@@ -49,6 +60,61 @@ def test_validate_account_identifier():
     assert validate_account_identifier("acct; DROP TABLE users;") is False
     assert validate_account_identifier("") is False
     assert validate_account_identifier("a" * 150) is False
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    (" org-account ", "org-account"),
+    ("org-account.snowflakecomputing.com", "org-account"),
+    ("https://xy12345.us-east-1.snowflakecomputing.com/", "xy12345.us-east-1"),
+    ("https://org-account.snowflakecomputing.com/workspace", None),
+    ("https://org-account.snowflakecomputing.com.example.com", None),
+    ("https://app.snowflake.com/org/account", None),
+])
+def test_normalize_snowflake_connection_account(value, expected):
+    assert normalize_account_identifier(value) == expected
+
+
+def test_live_connection_requires_snowflake_connector(monkeypatch):
+    monkeypatch.setitem(sys.modules, "snowflake", None)
+    config = {"account": "test-account", "user": "test-user", "password": "unused"}
+
+    with pytest.raises(SnowflakeConnectorUnavailable):
+        get_snowflake_driver().test_connection(config)
+
+    assert get_snowflake_driver(use_mock=True).test_connection(config)
+
+
+def test_live_driver_streams_arrow_tables_with_deferred_metadata(tmp_path, monkeypatch):
+    class ConnectorCursor:
+        description = None
+
+        def get_results_from_sfqid(self, query_id):
+            assert query_id == "warehouse-query"
+
+        def fetch_arrow_batches(self):
+            self.description = [("ID", 0, None, None, 10, 0, False)]
+            return iter([pa.table({"ID": pa.chunked_array([[1, 2], [3]])})])
+
+    class ConnectorConnection:
+        def cursor(self):
+            return nullcontext(ConnectorCursor())
+
+    driver = RealSnowflakeDriver()
+    monkeypatch.setattr(driver, "_create_connection", lambda _: nullcontext(ConnectorConnection()))
+    monkeypatch.setattr(driver, "submit_query_async", lambda *_: pytest.fail("A resumed import must reuse its query ID"))
+    monkeypatch.setattr(driver, "is_query_running", lambda *_: False)
+    output = tmp_path / "result.parquet"
+    phases = []
+
+    result = execute_and_stream_snowflake(
+        driver, {}, "SELECT ID FROM ORDERS", str(output), "task-test",
+        resume_query_id="warehouse-query", on_phase=lambda *args: phases.append(args),
+    )
+
+    import pyarrow.parquet as pq
+    assert pq.read_table(output).column("id").to_pylist() == [1, 2, 3]
+    assert result["total_rows"] == 3
+    assert phases == [("running", "warehouse-query"), ("downloading", "warehouse-query")]
 
 
 def test_quote_ident():
@@ -286,25 +352,36 @@ def test_execute_and_stream_cancellation():
 
 # ─── 5. FastAPI Endpoints Integration Flow ───────────────────────────────────
 
-def test_snowflake_api_endpoints_flow():
+def test_snowflake_api_endpoints_flow(monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
+    from app.api.routes import snowflake
 
     client = TestClient(app)
+    dispatch = AsyncMock()
+    monkeypatch.setattr(snowflake, "dispatch_task", dispatch)
 
-    # 1. Connect (using mock sandbox driver)
-    res = client.post("/api/snowflake/connect", json={
-        "account": "test-account",
+    credentials = {
+        "account": "https://test-account.snowflakecomputing.com/",
         "user": "test-user",
         "warehouse": "COMPUTE_WH",
         "database": "DEMO_DB",
         "schema": "PUBLIC",
         "auth_type": "password",
         "password": "mock-password-123",
-        "use_mock": True,
-    })
+    }
+    monkeypatch.setitem(sys.modules, "snowflake", None)
+    no_connector = client.post("/api/snowflake/connect", json=credentials)
+    assert no_connector.status_code == 503
+    assert "connector is unavailable" in no_connector.json()["detail"]
+
+    # 1. Connect (using mock sandbox driver)
+    res = client.post("/api/snowflake/connect", json={**credentials, "use_mock": True})
     assert res.status_code == 200
     data = res.json()
+    assert data["account"] == "test-account"
+    assert data["warehouse"] == "COMPUTE_WH"
+    assert data["max_extract_bytes"] > 0
     session_id = data["session_id"]
     assert session_id
 
@@ -321,7 +398,10 @@ def test_snowflake_api_endpoints_flow():
     # 4. List objects
     res = client.get(f"/api/snowflake/objects?session_id={session_id}&database_name=ANALYTICS_DB&schema_name=PUBLIC")
     assert res.status_code == 200
-    assert len(res.json()["objects"]) >= 2
+    objects = res.json()["objects"]
+    assert len(objects) >= 2
+    assert objects[0]["row_count"] == objects[0]["rows"]
+    assert objects[0]["database"] == "ANALYTICS_DB"
 
     # 5. Preview query
     res = client.post("/api/snowflake/preview", json={
@@ -332,6 +412,18 @@ def test_snowflake_api_endpoints_flow():
     assert res.status_code == 200
     preview_data = res.json()
     assert len(preview_data["rows"]) == 5
+    assert preview_data["read_access"] is True
+    selection = {
+        "database": "ANALYTICS_DB", "schema": "PUBLIC", "table": "TRANSACTIONS",
+        "columns": ["id"], "date_column": "created_at", "start_date": "2026-01-01",
+        "end_date": "2026-02-01", "sampled": True,
+    }
+    described = client.post("/api/snowflake/columns", json={"session_id": session_id, "selection": selection})
+    assert described.status_code == 200
+    preflight = client.post("/api/snowflake/preview", json={"session_id": session_id, "selection": selection})
+    assert preflight.status_code == 200
+    assert uses_table_sampling(preflight.json()["query"])
+    assert '"id"' in preflight.json()["query"] and "2026-02-01" in preflight.json()["query"]
 
     # 6. SSRF / Banned query rejection
     bad_res = client.post("/api/snowflake/preview", json={
@@ -343,21 +435,82 @@ def test_snowflake_api_endpoints_flow():
     # 7. Start import
     res = client.post("/api/snowflake/import", json={
         "session_id": session_id,
-        "query": "SELECT * FROM TRANSACTIONS",
+        "selection": selection,
         "dataset_name": "sf_transactions",
+        "byte_limit": data["max_extract_bytes"] * 2,
     })
     assert res.status_code == 200
     task_id = res.json()["task_id"]
     assert task_id
+    assert dispatch.await_args.args[4] == preflight.json()["query"]
+    assert dispatch.await_args.args[-1] == data["max_extract_bytes"]
 
     # 8. Cancel query
-    cancel_res = client.post(f"/api/snowflake/cancel/{task_id}")
+    assert client.post(f"/api/snowflake/cancel/{task_id}").status_code == 403
+    headers = {"X-Snowflake-Session-Id": session_id}
+    cancel_res = client.post(f"/api/snowflake/cancel/{task_id}", headers=headers)
     assert cancel_res.status_code == 200
-    assert cancel_res.json()["status"] == "CANCELLED"
+    assert cancel_res.json()["status"] == "CANCELLING"
+    from app.services.snowflake.state import set_import_phase
+    assert set_import_phase(task_id, "finalizing") is False
+    assert set_import_phase(task_id, "cancelled")
+    assert client.get(f"/api/snowflake/imports/{task_id}", headers=headers).json()["status"] == "CANCELLED"
 
     # 9. Disconnect
     disc_res = client.post(f"/api/snowflake/disconnect/{session_id}")
     assert disc_res.status_code == 200
+
+
+def test_snowflake_profiles_require_named_identity_and_reject_credentials(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.core.config import settings
+    from app.main import app
+
+    monkeypatch.setattr(settings, "API_KEY", "fixture-auth-key")
+    monkeypatch.setattr(settings, "TRUST_IDENTITY_HEADERS", True)
+    client = TestClient(app)
+    shared = {"X-API-Key": "fixture-auth-key"}
+    owner = {**shared, "X-User-Id": "snowflake-profile-owner"}
+    other = {**shared, "X-User-Id": "snowflake-profile-reviewer"}
+    profile = {"name": "Sales / Daily", "account": "test-account", "warehouse": "COMPUTE_WH"}
+    assert client.get("/api/snowflake/profiles", headers=shared).status_code == 403
+    assert client.put("/api/snowflake/profiles", headers=owner, json={**profile, "password": "fixture"}).status_code == 422
+    assert client.put("/api/snowflake/profiles", headers=owner, json=profile).status_code == 200
+    assert client.get("/api/snowflake/profiles", headers=other).json()["profiles"] == []
+    assert client.get("/api/snowflake/profiles", headers=owner).json()["profiles"][0]["name"] == profile["name"]
+    assert client.delete("/api/snowflake/profiles", headers=owner, params={"name": profile["name"]}).status_code == 200
+
+
+def test_snowflake_worker_publishes_extract_and_query_id(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.api.routes import snowflake
+    from app.main import app
+    from app.tasks_arq import import_snowflake_task
+
+    dispatch = AsyncMock()
+    monkeypatch.setattr(snowflake, "dispatch_task", dispatch)
+    client = TestClient(app)
+    connected = client.post("/api/snowflake/connect", json={
+        "account": "fixture-account", "user": "fixture-user", "warehouse": "COMPUTE_WH",
+        "auth_type": "password", "password": "fixture", "use_mock": True,
+    })
+    assert connected.status_code == 200
+    session = connected.json()["session_id"]
+    queued = client.post("/api/snowflake/import", json={
+        "session_id": session, "query": "SELECT * FROM TRANSACTIONS",
+    })
+    assert queued.status_code == 200
+    task_id = queued.json()["task_id"]
+
+    asyncio.run(import_snowflake_task({}, *dispatch.await_args.args[1:]))
+
+    job = client.get(f"/api/status/{task_id}").json()
+    imported = client.get(f"/api/snowflake/imports/{task_id}", headers={"X-Snowflake-Session-Id": session}).json()
+    assert job["status"] == "waiting_for_user"
+    assert job["result"]["snowflake_meta"]["total_rows"] == 100
+    assert job["result"]["snowflake_meta"]["truncated"] is False
+    assert imported["status"] == "COMPLETED"
+    assert imported["query_id"] == job["result"]["snowflake_meta"]["query_id"]
 
 
 def test_snowflake_all_type_codes():
@@ -433,10 +586,14 @@ def test_sanitize_snowflake_error():
     assert "[REDACTED_KEY]" in cleaned
 
 
-def test_snowflake_pagination_and_delete_extract():
+def test_snowflake_pagination_and_delete_extract(monkeypatch):
     """Verifies pagination cursor on objects and GDPR extract deletion with tenant ownership check."""
     from fastapi.testclient import TestClient
+    from app.api.routes import snowflake
     from app.main import app
+    from app.services.snowflake import state
+
+    monkeypatch.setattr(snowflake, "dispatch_task", AsyncMock())
     client = TestClient(app)
 
     # 1. Connect
@@ -497,7 +654,15 @@ def test_snowflake_pagination_and_delete_extract():
     )
     assert bad_delete.status_code == 403
 
-    # 5. Delete with authorized owner -> 200 OK
+    # 5. The authorized owner first requests cancellation and then deletes.
+    pending_delete = client.post(
+        f"/api/snowflake/delete-extract/{task_id}",
+        headers={"x-user-id": "compliance_user_1"},
+    )
+    assert pending_delete.status_code == 202
+    assert pending_delete.json()["status"] == "CANCELLING"
+    assert state.set_import_phase(task_id, "cancelled")
+
     good_delete = client.post(
         f"/api/snowflake/delete-extract/{task_id}",
         headers={"x-user-id": "compliance_user_1"},

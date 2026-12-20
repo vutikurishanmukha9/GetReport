@@ -18,7 +18,12 @@ class ModelArtifactSerializer:
     """
 
     def _compute_hmac(self, file_path: str) -> str:
-        key = settings.SECRET_KEY.encode("utf-8")
+        secret = settings.SECRET_KEY or ""
+        if not secret and (
+            settings.REQUIRE_AUTH or getattr(settings, "ENVIRONMENT", "").lower() == "production"
+        ):
+            raise ValueError("SECRET_KEY must be configured for production artifact verification.")
+        key = secret.encode("utf-8")
         h = hmac.new(key, digestmod=hashlib.sha256)
         with open(file_path, "rb") as f:
             for chunk in iter(lambda: f.read(65536), b""):
@@ -42,12 +47,9 @@ class ModelArtifactSerializer:
             "preprocessor_meta": preprocessor_meta or {}
         }
         joblib.dump(bundle, output_path, compress=3)
-        try:
-            sig = self._compute_hmac(output_path)
-            with open(output_path + ".sig", "w", encoding="utf-8") as f:
-                f.write(sig)
-        except Exception as e:
-            logger.warning(f"Could not write artifact HMAC signature: {e}")
+        sig = self._compute_hmac(output_path)
+        with open(output_path + ".sig", "w", encoding="utf-8") as f:
+            f.write(sig)
         logger.info(f"Saved model artifact ({metadata.model_name}) to {output_path}")
         return output_path
 
@@ -57,23 +59,24 @@ class ModelArtifactSerializer:
     ) -> Tuple[Any, ModelArtifactMetadata, Dict[str, Any]]:
         """
         Loads an artifact and returns (model, metadata, preprocessor_meta).
-        Raises FileNotFoundError or ValueError if invalid.
+        Fails closed if HMAC signature is missing or invalid.
         """
         if not os.path.exists(artifact_path):
             raise FileNotFoundError(f"Artifact not found at {artifact_path}")
 
         sig_path = artifact_path + ".sig"
-        if os.path.exists(sig_path):
-            try:
-                with open(sig_path, "r", encoding="utf-8") as f:
-                    expected_sig = f.read().strip()
-                computed_sig = self._compute_hmac(artifact_path)
-                if not hmac.compare_digest(expected_sig, computed_sig):
-                    raise ValueError("Artifact signature verification failed: potential tampering detected.")
-            except ValueError:
-                raise
-            except Exception as e:
-                logger.warning(f"Could not verify artifact signature: {e}")
+        if not os.path.exists(sig_path):
+            raise ValueError("Missing artifact HMAC signature file: refusing unsigned pickle deserialization.")
+
+        try:
+            with open(sig_path, "r", encoding="utf-8") as f:
+                expected_sig = f.read().strip()
+            computed_sig = self._compute_hmac(artifact_path)
+        except Exception as e:
+            raise ValueError(f"Could not verify artifact signature: {e}") from e
+
+        if not expected_sig or not hmac.compare_digest(expected_sig, computed_sig):
+            raise ValueError("Artifact signature verification failed: potential tampering detected.")
 
         try:
             bundle = joblib.load(artifact_path)

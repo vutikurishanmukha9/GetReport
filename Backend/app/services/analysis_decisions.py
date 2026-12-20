@@ -117,12 +117,13 @@ def evaluate_analysis_decisions(df: pl.DataFrame) -> DecisionLog:
     """
     log = DecisionLog()
     
-    # Get column info
+    # Get column info (include parseable string temporal columns matching analyze_time_series)
+    from app.services.analysis.time_series import detect_time_columns
+
     numeric_cols = [c for c, t in df.schema.items() 
                     if t in (pl.Int64, pl.Float64, pl.Int32, pl.Float32)]
     cat_cols = [c for c in df.columns if c not in numeric_cols]
-    date_cols = [c for c, t in df.schema.items() 
-                 if t in (pl.Date, pl.Datetime)]
+    date_cols = detect_time_columns(df)
     
     n_rows = df.height
     n_cols = df.width

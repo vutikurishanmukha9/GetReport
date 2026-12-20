@@ -149,8 +149,8 @@ export const DuckDBSqlStudio: React.FC<DuckDBSqlStudioProps> = (props) => {
   return (
     <Card
       className={cn(
-        "border border-stone-300/90 dark:border-white/10 bg-[#FAF8F5] dark:bg-[#0B0C10] text-stone-900 dark:text-zinc-100 shadow-sm overflow-hidden transition-all duration-200",
-        isFullscreen ? "fixed inset-3 sm:inset-5 z-50 rounded-2xl flex flex-col shadow-2xl overflow-y-auto" : "rounded-2xl",
+        "border border-border bg-card text-foreground overflow-hidden transition-all duration-200",
+        isFullscreen ? "fixed inset-3 sm:inset-5 z-50 rounded-lg flex flex-col overflow-y-auto" : "rounded-lg",
       )}
     >
       <SqlStudioHeader
@@ -181,7 +181,7 @@ export const DuckDBSqlStudio: React.FC<DuckDBSqlStudioProps> = (props) => {
               <ResizablePanel defaultSize={27} minSize={18} maxSize={42}>
                 {inspectorNode}
               </ResizablePanel>
-              <ResizableHandle withHandle className="bg-stone-300/70 dark:bg-white/10" />
+              <ResizableHandle withHandle className="bg-secondary" />
             </>
           )}
           <ResizablePanel defaultSize={showInspector ? 73 : 100} minSize={45}>

@@ -7,7 +7,9 @@ from typing import Dict, Any, Optional
 import logging
 import asyncio
 import json
+import os
 import time
+import weakref
 
 from app.core.limiter import limiter, STATUS_LIMIT
 from app.core.config import settings
@@ -20,6 +22,42 @@ router = APIRouter()
 # WebSocket connection tracking (VULN-06: DoS prevention)
 _active_ws_connections = 0
 MAX_WS_CONNECTIONS = 100
+_async_redis_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Any]" = weakref.WeakKeyDictionary()
+_async_redis_last_fail: float = 0.0
+_ASYNC_REDIS_RETRY_COOLDOWN: float = 30.0
+
+
+async def _get_shared_async_redis():
+    """Return a shared async Redis client scoped cleanly per running event loop."""
+    global _async_redis_last_fail
+    redis_url = (getattr(settings, "REDIS_URL", "") or "").strip()
+    if not redis_url:
+        return None
+    if (os.environ.get("RENDER") or os.environ.get("PORT")) and ("localhost" in redis_url or "127.0.0.1" in redis_url):
+        return None
+    loop = asyncio.get_running_loop()
+    client = _async_redis_clients.get(loop)
+    if client is not None:
+        return client
+    now = time.monotonic()
+    if _async_redis_last_fail > 0 and (now - _async_redis_last_fail) < _ASYNC_REDIS_RETRY_COOLDOWN:
+        return None
+    try:
+        import redis.asyncio as aioredis
+        client = aioredis.from_url(
+            redis_url,
+            decode_responses=True,
+            socket_connect_timeout=1.5,
+            socket_timeout=2.0,
+            max_connections=20,
+        )
+        await client.ping()
+        _async_redis_clients[loop] = client
+        return client
+    except Exception as e:
+        _async_redis_last_fail = now
+        logger.warning(f"Redis PubSub unavailable ({e}). Falling back to async DB polling.")
+        return None
 
 class StatusResponse(BaseModel):
     task_id: str
@@ -51,6 +89,7 @@ async def get_task_status(
     if job.status in (TaskStatus.COMPLETED, TaskStatus.WAITING_FOR_USER) and job.result:
         result_data = job.result
 
+    has_report = bool(job.report_path or (isinstance(job.result, dict) and job.result.get("report_file_ref")))
     return StatusResponse(
         task_id=task_id,
         status=job.status,
@@ -58,7 +97,7 @@ async def get_task_status(
         message=job.message or "",
         result=result_data,
         error=job.error,
-        report_download_url=f"/api/jobs/{task_id}/report" if job.report_path else None
+        report_download_url=f"/api/jobs/{task_id}/report" if has_report else None
     )
 
 
@@ -82,30 +121,31 @@ async def stream_task_status(
 
     validate_task_id(task_id)
 
-    # Verify task exists
-    job = await title_task_manager.get_job_async(task_id)
-    if not job:
+    # Verify task exists without loading large result blobs on connect
+    job_meta = await title_task_manager.get_job_status_async(task_id)
+    if not job_meta:
         raise HTTPException(status_code=404, detail="Task not found")
 
     caller_owner_id = get_authenticated_owner_id(request)
-    check_task_ownership(job.owner_id, caller_owner_id)
+    check_task_ownership(job_meta["owner_id"], caller_owner_id)
 
     async def _event_generator():
         """Yield SSE-formatted events until task reaches a terminal state."""
         last_progress = -1
         last_message = ""
         last_status = ""
+        last_heartbeat = time.monotonic()
 
         try:
             while True:
-                current_job = await title_task_manager.get_job_async(task_id)
-                if not current_job:
+                current_state = await title_task_manager.get_job_status_async(task_id)
+                if not current_state:
                     yield f"event: error\ndata: {json.dumps({'message': 'Task not found'})}\n\n"
                     return
 
-                cur_status = current_job.status
-                cur_progress = current_job.progress or 0
-                cur_message = current_job.message or ""
+                cur_status = current_state["status"]
+                cur_progress = current_state["progress"] or 0
+                cur_message = current_state["message"] or ""
 
                 # Only emit when state actually changes (or first iteration)
                 state_changed = (
@@ -118,26 +158,34 @@ async def stream_task_status(
                     last_status = cur_status
                     last_progress = cur_progress
                     last_message = cur_message
+                    last_heartbeat = time.monotonic()
 
                     if cur_status == TaskStatus.FAILED:
                         payload = {
                             "progress": cur_progress,
                             "message": cur_message,
                             "status": cur_status.value if hasattr(cur_status, "value") else str(cur_status),
-                            "error": current_job.error,
+                            "error": current_state["error"],
                         }
                         yield f"event: error\ndata: {json.dumps(payload)}\n\n"
                         return
 
                     if cur_status == TaskStatus.COMPLETED:
+                        full_job = await title_task_manager.get_job_async(task_id)
+                        full_result = full_job.result if full_job else None
+                        has_report = bool(
+                            (full_job and full_job.report_path)
+                            or current_state["report_path"]
+                            or (isinstance(full_result, dict) and full_result.get("report_file_ref"))
+                        )
                         payload = {
                             "progress": 100,
                             "message": cur_message,
                             "status": cur_status.value if hasattr(cur_status, "value") else str(cur_status),
-                            "result": current_job.result,
+                            "result": full_result,
                             "report_download_url": (
                                 f"/api/jobs/{task_id}/report"
-                                if current_job.report_path
+                                if has_report
                                 else None
                             ),
                         }
@@ -145,11 +193,12 @@ async def stream_task_status(
                         return
 
                     if cur_status == TaskStatus.WAITING_FOR_USER:
+                        full_job = await title_task_manager.get_job_async(task_id)
                         payload = {
                             "progress": cur_progress,
                             "message": cur_message,
                             "status": cur_status.value if hasattr(cur_status, "value") else str(cur_status),
-                            "result": current_job.result,
+                            "result": full_job.result if full_job else None,
                         }
                         yield f"event: waiting\ndata: {json.dumps(payload)}\n\n"
                         # Don't return — keep stream open for when user resumes
@@ -160,6 +209,9 @@ async def stream_task_status(
                             "status": cur_status.value if hasattr(cur_status, "value") else str(cur_status),
                         }
                         yield f"event: progress\ndata: {json.dumps(payload)}\n\n"
+                elif (time.monotonic() - last_heartbeat) >= 15.0:
+                    last_heartbeat = time.monotonic()
+                    yield ": keepalive\n\n"
 
                 await asyncio.sleep(1.0)
         except (asyncio.CancelledError, GeneratorExit):
@@ -183,11 +235,22 @@ async def websocket_status(websocket: WebSocket, task_id: str):
     Enterprise-grade WebSocket status stream with Redis PubSub / DB polling,
     immediate initial hydration, and 15s ping/pong heartbeats to prevent proxy timeouts.
     """
+    # Enforce global connection limit before reading auth payloads
+    global _active_ws_connections
+    if _active_ws_connections >= MAX_WS_CONNECTIONS:
+        await websocket.close(code=4002, reason="Too many connections")
+        return
+
     # §6: Protocol-level authentication — accept key via first message, not URL query
     await websocket.accept()
     
     caller_user_id = get_authenticated_owner_id(websocket)
-    if settings.API_KEY or settings.REQUIRE_AUTH:
+    is_auth_enforced = bool(
+        settings.API_KEY
+        or settings.REQUIRE_AUTH
+        or getattr(settings, "ENVIRONMENT", "").lower() == "production"
+    )
+    if is_auth_enforced:
         try:
             # Wait up to 5s for the auth message
             auth_msg = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
@@ -207,13 +270,6 @@ async def websocket_status(websocket: WebSocket, task_id: str):
     except HTTPException:
         await websocket.send_json({"type": "error", "message": "Invalid task ID"})
         await websocket.close(code=4000, reason="Invalid task ID")
-        return
-    
-    # VULN-06: Connection limit guard
-    global _active_ws_connections
-    if _active_ws_connections >= MAX_WS_CONNECTIONS:
-        await websocket.send_json({"type": "error", "message": "Too many connections"})
-        await websocket.close(code=4002, reason="Too many connections")
         return
 
     # Verify task exists and verify tenant ownership
@@ -261,26 +317,16 @@ async def websocket_status(websocket: WebSocket, task_id: str):
             if job.status in [TaskStatus.COMPLETED, TaskStatus.FAILED]:
                 return
 
-        # 2. Try Redis PubSub first
+        # 2. Try shared Redis PubSub pool first
         use_redis = False
-        async_redis = None
+        async_redis = await _get_shared_async_redis()
         pubsub = None
-
-
-
-        if settings.REDIS_URL:
+        if async_redis is not None:
             try:
-                import redis.asyncio as aioredis
-                async_redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True, socket_connect_timeout=1)
-                await async_redis.ping()
                 pubsub = async_redis.pubsub()
                 use_redis = True
             except Exception as e:
-                logger.warning(f"Redis PubSub unavailable ({e}). Falling back to async DB polling.")
-                if async_redis:
-                    try: await async_redis.close()
-                    except Exception: pass
-                async_redis = None
+                logger.warning(f"Redis PubSub init error ({e}). Falling back to async DB polling.")
                 pubsub = None
 
         last_heartbeat = time.time()
@@ -289,6 +335,35 @@ async def websocket_status(websocket: WebSocket, task_id: str):
         if use_redis and pubsub and async_redis:
             channel = f"task:{task_id}"
             await pubsub.subscribe(channel)
+
+            # Reconcile state right after subscribe so updates during connect-to-subscribe aren't missed
+            post_sub_state = await title_task_manager.get_job_status_async(task_id)
+            if post_sub_state and post_sub_state["status"] in [TaskStatus.COMPLETED, TaskStatus.FAILED]:
+                if post_sub_state["status"] == TaskStatus.COMPLETED:
+                    full_job = await title_task_manager.get_job_async(task_id)
+                    await websocket.send_json({
+                        "type": "status_update",
+                        "task_id": task_id,
+                        "status": post_sub_state["status"],
+                        "progress": 100,
+                        "message": post_sub_state["message"],
+                        "result": full_job.result if full_job else None,
+                    })
+                else:
+                    await websocket.send_json({
+                        "type": "status_update",
+                        "task_id": task_id,
+                        "status": post_sub_state["status"],
+                        "progress": post_sub_state["progress"],
+                        "message": post_sub_state["message"],
+                        "error": post_sub_state["error"],
+                    })
+                try:
+                    await pubsub.unsubscribe(channel)
+                    await pubsub.close()
+                except Exception:
+                    pass
+                return
 
             try:
                 while True:
@@ -321,10 +396,10 @@ async def websocket_status(websocket: WebSocket, task_id: str):
                 try:
                     await pubsub.unsubscribe(channel)
                     await pubsub.close()
-                    await async_redis.close()
-                except Exception: pass
+                except Exception:
+                    pass
         else:
-            # Fallback: Async DB Polling with 15s Heartbeat
+            # Fallback: Lightweight Async DB Polling with 15s Heartbeat (fetch full blob only when needed)
             logger.info(f"WebSocket using async DB polling fallback for task {task_id}")
             last_status = None
             last_progress = -1
@@ -332,13 +407,13 @@ async def websocket_status(websocket: WebSocket, task_id: str):
 
             try:
                 while True:
-                    job = await title_task_manager.get_job_async(task_id)
+                    job_state = await title_task_manager.get_job_status_async(task_id)
                     now = time.time()
 
-                    if job:
-                        cur_status = job.status
-                        cur_progress = job.progress or 0
-                        cur_msg = job.message or ""
+                    if job_state:
+                        cur_status = job_state["status"]
+                        cur_progress = job_state["progress"] or 0
+                        cur_msg = job_state["message"] or ""
 
                         # Send update if state changed OR if 15s heartbeat elapsed
                         state_changed = (cur_status != last_status) or (cur_progress != last_progress) or (cur_msg != last_msg)
@@ -353,10 +428,12 @@ async def websocket_status(websocket: WebSocket, task_id: str):
                                 "message": cur_msg,
                                 "timestamp": now,
                             }
-                            if cur_status in [TaskStatus.COMPLETED, TaskStatus.WAITING_FOR_USER] and job.result:
-                                payload["result"] = job.result
-                            if job.error:
-                                payload["error"] = job.error
+                            if state_changed and cur_status in [TaskStatus.COMPLETED, TaskStatus.WAITING_FOR_USER]:
+                                full_job = await title_task_manager.get_job_async(task_id)
+                                if full_job and full_job.result:
+                                    payload["result"] = full_job.result
+                            if job_state["error"]:
+                                payload["error"] = job_state["error"]
 
                             await websocket.send_json(payload)
                             last_status = cur_status

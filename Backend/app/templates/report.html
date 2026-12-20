@@ -30,6 +30,9 @@
         <div class="title-page__divider"></div>
     </div>
     <div class="title-page__details">
+        {% for step in analysis.get('analysis_steps', []) if step.status == 'failed' %}
+        <p>Analysis unavailable for {{ step.name | replace('_', ' ') }}.</p>
+        {% endfor %}
         <div class="title-page__detail-item">
             <span class="detail-label">Generated On</span>
             <span class="detail-value">{{ generated_at }}</span>
@@ -48,18 +51,16 @@
         </div>
         {% if analysis.get('snowflake_meta') %}
         {% set sfm = analysis.snowflake_meta %}
-        {% if sfm.get('truncated') %}
-        <div class="title-page__detail-item" style="border-left: 3px solid #e11d48; background: #fff1f2; padding: 6px 10px; border-radius: 4px;">
-            <span class="detail-label" style="color: #9f1239; font-weight: bold;">Ingestion Status</span>
-            <span class="detail-value" style="color: #be123c; font-weight: bold;">Truncated at Limit (150MB Ceiling)</span>
+        {% if sfm.get('profile', {}).get('profile_status') in ('partial', 'unavailable') %}
+        <div class="title-page__detail-item">
+            <span class="detail-label">Column profile</span>
+            <span class="detail-value">Some column measurements are unavailable.</span>
         </div>
         {% endif %}
-        {% if sfm.get('sampled') %}
-        <div class="title-page__detail-item" style="border-left: 3px solid #2563eb; background: #eff6ff; padding: 6px 10px; border-radius: 4px;">
-            <span class="detail-label" style="color: #1e40af; font-weight: bold;">Sampling Status</span>
-            <span class="detail-value" style="color: #1d4ed8; font-weight: bold;">Sampled (10% Bernoulli Subsample)</span>
+        <div class="title-page__detail-item">
+            <span class="detail-label">Snowflake extract</span>
+            <span class="detail-value">{% if sfm.get('sampled') and sfm.get('truncated') %}Sampled and truncated at the extract limit{% elif sfm.get('truncated') %}Truncated at the extract limit{% elif sfm.get('sampled') %}Sampled results{% else %}Complete results for the submitted query{% endif %}{% if sfm.get('total_rows') is not none %} · {{ sfm.total_rows | int }} rows{% endif %}</span>
         </div>
-        {% endif %}
         {% endif %}
     </div>
 </div>

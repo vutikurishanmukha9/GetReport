@@ -7,9 +7,7 @@ from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.request_id import RequestIDMiddleware
-
 from contextlib import asynccontextmanager
-
 from app.api import endpoints
 from app.db import init_db, close_db, init_async_db, close_async_db
 
@@ -24,12 +22,25 @@ async def lifespan(app: FastAPI):
         import logging
         logging.getLogger("uvicorn").error(f"DATABASE INIT FAILED: {e}")
 
-    # Startup storage purge (VULN-01: clean up stale files from previous server runs)
+    # Recover orphaned jobs interrupted by previous in-memory container restart/spin-down
+    try:
+        import asyncio
+        from app.core.task_dispatcher import check_redis_available
+        from app.services.task_manager import title_task_manager
+        redis_up = await asyncio.to_thread(check_redis_available)
+        if not redis_up:
+            await title_task_manager.mark_orphaned_jobs_failed_async(
+                "Analysis interrupted by server restart. Please upload and re-run."
+            )
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn").warning(f"Startup orphan job recovery skipped: {e}")
+
+    # Clear temporary uploads and cache copies. Audit artifacts and generated
+    # reports are referenced by completed jobs and live outside this cleanup.
     try:
         from app.services.cleanup import cleanup_old_files
         from app.services.storage import get_storage_provider
-        cleanup_old_files("temp_uploads", max_age_seconds=86400)
-        cleanup_old_files("outputs", max_age_seconds=86400)
         cleanup_old_files("temp_cache", max_age_seconds=86400)
         get_storage_provider().purge_stale_files(max_age_seconds=86400)
     except Exception as e:
@@ -38,6 +49,11 @@ async def lifespan(app: FastAPI):
 
     yield
     # Shutdown
+    try:
+        from app.core.task_dispatcher import close_arq_pool
+        await close_arq_pool()
+    except Exception:
+        pass
     await close_async_db()
     close_db()
 

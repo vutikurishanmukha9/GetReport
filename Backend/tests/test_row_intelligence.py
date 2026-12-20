@@ -278,3 +278,271 @@ def test_missing_predictors_do_not_cause_a_flood_of_false_flags():
     hit = set(np.flatnonzero(r.cell_mask("relationship_violation")))
     assert len(hit & set(bad.tolist())) >= 8
     assert len(hit - set(bad.tolist())) <= 6
+
+
+# ─── Engine touchability & protection guarantees ─────────────────────────────
+
+
+def test_review_outranks_fix_and_blocks_cell_mutation():
+    rows = _base_rows(40)
+    # Row 10 has BOTH a FIXable masked null in region AND a REVIEW age_out_of_range -> whole row must stay untouched.
+    rows[10]["region"] = "N/A"
+    rows[10]["age"] = 180
+    # Row 11 has only a clean FIXable null -> gets mutated cleanly.
+    rows[11]["amount"] = None
+    df = pl.DataFrame(rows, strict=False)
+
+    r = triage_rows(df)
+    v = _verdicts(r)
+    assert v[10] == "REVIEW"
+    assert int(r.severity[10]) == 1
+    assert r.review_mask[10] and not r.fix_mask[10]
+    assert not r.can_touch(10, "region")
+    assert not r.touchable_mask("region", "masked_null")[10]
+    assert v[11] == "FIX"
+    assert r.can_touch(11, "amount")
+    assert r.touchable_mask("amount", "impute")[11]
+
+    cleaned, _, _ = clean_data(df, None, None, "t")
+    r10 = cleaned.filter(pl.col("order_id") == "O10").row(0, named=True)
+    assert r10["region"] == "N/A" and r10["age"] == 180
+    r11 = cleaned.filter(pl.col("order_id") == "O11").row(0, named=True)
+    assert r11["amount"] is not None
+
+
+def test_protected_columns_and_sensitive_pii_never_modified():
+    rows = []
+    for i in range(40):
+        rows.append({
+            "order_id": f"O{i}",
+            "ssn": f"123-45-{6700 + i}",
+            "api_key": f"sk_live_{i:04d}",
+            "PostalCode": f"5000{i % 10}",
+            "email": f"u{i}@example.com",
+            "customerNote": f"note {i}",
+            "amount": float(50 + i),
+        })
+    rows[2]["ssn"] = None
+    rows[3]["api_key"] = "N/A"
+    rows[4]["PostalCode"] = "N/A"
+    rows[5]["email"] = "N/A"
+    rows[6]["customerNote"] = "N/A"
+    rows[7]["amount"] = -999.0  # numeric sentinel on touchable column -> normalized on FIX row
+    df = pl.DataFrame(rows, strict=False)
+
+    cfg = RowTriageConfig(protected_columns=frozenset({"customerNote"}))
+    r = triage_rows(df, cfg)
+    assert r.column_roles["ssn"] == "protected"
+    assert r.column_roles["api_key"] == "protected"
+    assert r.column_roles["PostalCode"] == "id"
+    assert r.column_roles["email"] == "id"
+    assert r.column_roles["customerNote"] == "protected"
+    for untouchable in ("order_id", "ssn", "api_key", "PostalCode", "email", "customerNote"):
+        assert r.is_untouchable_column(untouchable)
+        assert not r.touchable_mask(untouchable).any()
+
+    # Only row 7 (`amount=-999.0`) should be authorized for FIX mutation.
+    assert _verdicts(r) == {7: "FIX"}
+    assert r.touchable_mask("amount", "masked_null")[7]
+
+    cleaned, _, _ = clean_data(df, None, None, "t", triage_config=cfg)
+    assert cleaned.filter(pl.col("order_id") == "O2")["ssn"].item() is None
+    assert cleaned.filter(pl.col("order_id") == "O3")["api_key"].item() == "N/A"
+    assert cleaned.filter(pl.col("order_id") == "O4")["postal_code"].item() == "N/A"
+    assert cleaned.filter(pl.col("order_id") == "O5")["email"].item() == "N/A"
+    assert cleaned.filter(pl.col("order_id") == "O6")["customer_note"].item() == "N/A"
+    assert cleaned.filter(pl.col("order_id") == "O7")["amount"].item() is not None
+    assert cleaned.filter(pl.col("order_id") == "O7")["amount"].item() != -999.0
+
+
+def test_numeric_id_real_total_category_and_trailing_blank_footer():
+    rows = []
+    for i in range(50):
+        rows.append({
+            "order_id": 1000 + i,
+            "product": "Total Oil 5W30" if i % 5 == 0 else f"Widget {i % 7}",
+            "customer": f"Cust {i % 6}",
+            "amount": float(100 + i),
+            "qty": 1 + (i % 4),
+        })
+    rows.append({"order_id": None, "product": "End of report - confidential", "customer": None, "amount": None, "qty": None})
+    rows.append({"order_id": None, "product": None, "customer": None, "amount": None, "qty": None})
+    df = pl.DataFrame(rows, strict=False)
+
+    r = triage_rows(df)
+    v = _verdicts(r)
+    assert v == {50: "EXCLUDE", 51: "EXCLUDE"}
+    assert r.cell_mask("summary_row").sum() == 0
+    assert r.touchable_row_mask().sum() == 0
+
+
+def test_learned_layer_skips_constant_and_binary_targets():
+    rng = np.random.default_rng(42)
+    n = 500
+    x1 = rng.normal(10, 2, n)
+    x2 = rng.normal(20, 3, n)
+    binary = rng.integers(0, 2, n)
+    df = pl.DataFrame({
+        "zero_var": np.zeros(n),
+        "is_flag": binary,
+        "a": x1,
+        "b": x2,
+        "y1": 2.0 * x1 + x2 + rng.normal(0, 0.2, n),
+        "y2": 0.5 * x1 - x2 + rng.normal(0, 0.2, n),
+        "y3": x1 + 3.0 * x2 + rng.normal(0, 0.2, n),
+        "y4": 4.0 * x1 + rng.normal(0, 0.2, n),
+        "y5": 2.0 * x2 + rng.normal(0, 0.2, n),
+        "y6": x1 + x2 + rng.normal(0, 0.2, n),
+    })
+    df = df.with_columns(pl.when(pl.int_range(pl.len()) == 15).then(pl.col("y6") + 80.0).otherwise(pl.col("y6")).alias("y6"))
+    r = triage_rows(df)
+    assert r.learned["ran"] is True
+    assert r.learned["skipped_columns"]["zero_var"] == "constant_or_binary_target"
+    assert r.learned["skipped_columns"]["is_flag"] == "constant_or_binary_target"
+    assert "y6" in r.learned["judged_columns"]
+    assert r.cell_mask("relationship_violation", "y6")[15]
+
+
+
+def test_business_records_survive_structural_triage_and_cleaning():
+    df = pl.DataFrame({
+        "name": ["Total Solutions Inc", "name", "regular", "A long narrative: customer requested a callback"],
+        "region": [None, "region", "East", None],
+        "amount": [48, 12, 19, None],
+    })
+    triage = triage_rows(df)
+    assert not triage.exclude_mask.any()
+    cleaned, report, _ = clean_data(df, None, None, "structural-fixture")
+    assert cleaned.height == df.height
+    assert report.non_data_rows_dropped == 0
+
+
+def test_protected_placeholder_identity_remains_a_record():
+    df = pl.DataFrame({"region_code": ["NA", "EU"], "amount": [None, 1], "sales": [None, 2]})
+    result = triage_rows(df)
+    assert not result.exclude_mask[0]
+    assert not result.can_touch(0, "region_code")
+
+
+def test_disabling_footer_scan_keeps_export_notes():
+    frame = pl.DataFrame({"a": ["Source: fixture"], "b": [None], "c": [None]})
+    assert triage_rows(frame).exclude_mask[0]
+    assert not triage_rows(frame, RowTriageConfig(footer_scan_rows=0)).exclude_mask[0]
+
+
+@pytest.mark.parametrize("ids", [[1, 1], [None, 2], [0.5, 1.5]])
+def test_ambiguous_source_ids_rejected(ids):
+    with pytest.raises(ValueError, match="identifiers"):
+        triage_rows(pl.DataFrame({"__row_id__": ids, "region": ["East", "West"]}))
+
+
+def test_report_preview_matches_full_audit_across_chunk_boundary(monkeypatch):
+    frame = pl.DataFrame({"__row_id__": np.arange(10000) + 25, "age": [21] * 4095 + [150] * 5905})
+    result = triage_rows(frame, RowTriageConfig(dedupe_exact=False, learned_enabled=False, text_enabled=False))
+    expected = result.audit_frame().head(25).to_dicts()
+    assert len(expected) == 25
+    monkeypatch.setattr(result, "audit_frame", lambda: pytest.fail("full audit materialized"))
+    assert result.to_dict(25)["examples"] == expected
+    assert result.to_dict(0)["examples"] == []
+    with pytest.raises(ValueError, match="integer"):
+        result.touchable_row_mask(row_ids=np.array([25.8]))
+
+
+def test_learned_quality_gate_counts_systematic_bias():
+    from app.services.row_intelligence import _r2
+    observations = np.array([1., 2., 3., 4.])
+    assert _r2(observations, np.zeros(4)) == 1
+    # Every prediction overestimates by two units; the sample mean predicts better.
+    assert _r2(observations, np.full(4, -2.)) == pytest.approx(-2.2)
+
+
+def test_missing_pattern_calibration_matches_reference():
+    from app.services.row_intelligence import _robust_sigma, _scaled_residuals
+    rng = np.random.default_rng(81)
+    features = rng.normal(size=(800, 5))
+    features[rng.random(features.shape) < .35] = np.nan
+    residuals = rng.normal(size=800)
+    fit = rng.random(800) > .15
+    cfg = RowTriageConfig(learned_min_group=20)
+    expected_scale = np.full(800, 2.)
+    masks = np.isnan(features)
+    for pattern in np.unique(masks, axis=0):
+        members = (masks == pattern).all(axis=1)
+        training = members & fit
+        if training.sum() >= cfg.learned_min_group:
+            expected_scale[members] = _robust_sigma(residuals[training]) or 2.
+    np.testing.assert_allclose(_scaled_residuals(residuals, features, 2., cfg, fit),
+                               np.abs(residuals) / expected_scale)
+
+
+def test_summary_evidence_changes_action_for_same_label():
+    frame = pl.DataFrame({
+        "label": ["A", "B", "Total", "C", "D", "Total"],
+        "units": [2, 3, 5, 4, 1, 5], "sales": [10, 14, 24, 10, 20, 99],
+    })
+    result = triage_rows(frame)
+    assert result.exclude_mask.tolist() == [False, False, True, False, False, False]
+    assert result.cell_mask("possible_summary")[5] and result.review_mask[5]
+    cleaned, _, _ = clean_data(frame)
+    assert cleaned.filter(pl.col("label") == "Total")["sales"].to_list() == [99]
+
+
+def test_comment_footer_is_a_reviewable_record():
+    frame = pl.DataFrame({"ticket_id": [1, None], "comment": ["ticket opened", "Note: refund promised"],
+                          "amount": [17, None]})
+    result = triage_rows(frame)
+    assert result.cell_mask("possible_footer")[1] and result.review_mask[1]
+    assert clean_data(frame)[0].height == 2
+
+
+def test_duplicate_policy_is_enforced_on_original_records():
+    frame = pl.DataFrame({"label": ["A", " A", "B", "B"], "qty": [2, 2, 5, 5]})
+    rules = {"label": {"action": "clean_text"}}
+    clean, report, _ = clean_data(frame, rules)
+    assert clean["label"].to_list() == ["A", "A", "B"]
+    assert report.duplicate_rows_removed == 1
+    for options, cfg in [({**rules, "skip_duplicates": True}, None),
+                         (rules, RowTriageConfig(dedupe_exact=False))]:
+        clean, report, _ = clean_data(frame, options, triage_config=cfg)
+        assert clean.height == 4 and report.row_triage["verdicts"]["EXCLUDE"] == 0
+
+
+def test_upload_inspection_preserves_minorities_and_identifiers(tmp_path):
+    from app.services.data_processing import load_dataframe, inspect_dataset
+    path = tmp_path / "orders.csv"
+    path.write_text("order_id,region_code,amount\n" +
+                    "".join(f"{i:05d},NA,{i + 200}\n" for i in range(150)) +
+                    "00999,NA,awaiting approval\n01000,NA,99999\n")
+    frame = load_dataframe(str(path), preserve_values=True)
+    assert frame["order_id"][0] == "00000" and frame["region_code"][0] == "NA"
+    assert frame["amount"][-2:].to_list() == ["awaiting approval", "99999"]
+    review = inspect_dataset(frame)["row_triage"]
+    assert review["by_reason"]["type_violation"] == 1
+    cleaned, _, _ = clean_data(frame)
+    assert cleaned["amount"][-2:].to_list() == ["awaiting approval", "99999"]
+
+
+def test_otherwise_fixable_date_and_phone_stay_intact_on_review_row():
+    frame = pl.DataFrame({"age": [22, 25, 180, 40], "phone": ["-5551112222"] * 4,
+                          "order_date": ["2024-01-01", "02/02/2024", "03/03/2024", "2024-04-04"]})
+    r = triage_rows(frame)
+    assert r.review_mask[2] and not r.touchable_mask("phone", "format_phone")[2]
+    clean, _, _ = clean_data(frame)
+    assert clean["phone"][2] == "-5551112222" and clean["phone"][0] == "5551112222"
+    assert clean["order_date"].to_list() == [
+        "2024-01-01", "2024-02-02", "03/03/2024", "2024-04-04",
+    ]
+
+
+def test_group_specific_missingness_blocks_unjustified_imputation():
+    types = ["sale"] * 6 + ["refund"] * 34
+    amounts = [None] * 6 + [float(i) for i in range(34)]
+    amounts[19] = None  # isolated missing refund in the normally populated group
+    df = pl.DataFrame({"record_id": range(40), "transaction_type": types, "refund_amount": amounts})
+    triage = triage_rows(df)
+    assert triage.cell_mask("contextual_missingness", "refund_amount").sum() == 6
+    assert triage.review_mask[:6].all()
+    assert triage.touchable_mask("refund_amount", "impute")[19]
+    cleaned, _, _ = clean_data(df)
+    assert cleaned["refund_amount"][:6].null_count() == 6
+    assert cleaned["refund_amount"][19] is not None

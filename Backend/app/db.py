@@ -4,6 +4,8 @@ import logging
 import re
 import os
 import asyncio
+import threading
+import weakref
 from datetime import datetime
 from contextlib import contextmanager, asynccontextmanager
 from typing import Any, List, Optional, Tuple
@@ -21,6 +23,17 @@ DB_PATH = os.path.join(_db_dir, "tasks.db")
 # Global Connection Pools
 pg_pool = None
 async_pg_pool = None
+_pg_init_lock = threading.Lock()
+_async_pg_init_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
+
+
+def _get_async_pg_init_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _async_pg_init_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _async_pg_init_locks[loop] = lock
+    return lock
 
 # ─── SYNC PostgreSQL Wrapper (Legacy/Celery) ─────────────────────────────────
 class PostgresCursor:
@@ -173,16 +186,18 @@ async def init_async_db():
     if settings.DATABASE_URL:
         global async_pg_pool
         import asyncpg
-        if not async_pg_pool:
-            # Enforce public schema to find 'jobs' and prune idle connections dropped by Neon SSL
-            async_pg_pool = await asyncpg.create_pool(
-                dsn=settings.DATABASE_URL, 
-                min_size=settings.DB_POOL_MIN_SIZE, 
-                max_size=settings.DB_POOL_MAX_SIZE,
-                max_inactive_connection_lifetime=30.0,
-                command_timeout=10.0
-            )
-            logger.info("Async PostgreSQL Pool initialized (search_path=public, max_inactive_lifetime=30s).")
+        if async_pg_pool is None:
+            async with _get_async_pg_init_lock():
+                if async_pg_pool is None:
+                    # Enforce public schema to find 'jobs' and prune idle connections dropped by Neon SSL
+                    async_pg_pool = await asyncpg.create_pool(
+                        dsn=settings.DATABASE_URL,
+                        min_size=settings.DB_POOL_MIN_SIZE,
+                        max_size=settings.DB_POOL_MAX_SIZE,
+                        max_inactive_connection_lifetime=30.0,
+                        command_timeout=10.0,
+                    )
+                    logger.info("Async PostgreSQL Pool initialized (search_path=public, max_inactive_lifetime=30s).")
 
 def close_db():
     """Sync Cleanup"""
@@ -199,9 +214,18 @@ def close_db():
 async def close_async_db():
     """Async Cleanup"""
     global async_pg_pool
-    if async_pg_pool:
-        await async_pg_pool.close()
-        logger.info("Async PostgreSQL Pool closed.")
+    pool = async_pg_pool
+    async_pg_pool = None
+    if pool:
+        try:
+            await asyncio.wait_for(pool.close(), timeout=5.0)
+            logger.info("Async PostgreSQL Pool closed.")
+        except Exception as e:
+            logger.warning(f"Error closing async PostgreSQL Pool: {e}")
+            try:
+                pool.terminate()
+            except Exception:
+                pass
 
 # ─── Sync Implementation Details ─────────────────────────────────────────────
 def _init_sqlite_sync():
@@ -226,14 +250,16 @@ def _init_postgres_sync():
         logger.info(f"Connecting to PostgreSQL at ...{masked_url}")
 
         if not pg_pool:
-            # Enforce public schema for Sync pool too via options
-            pg_pool = psycopg2.pool.ThreadedConnectionPool(
-                minconn=settings.DB_POOL_MIN_SIZE,
-                maxconn=settings.DB_POOL_MAX_SIZE,
-                dsn=settings.DATABASE_URL,
-                cursor_factory=RealDictCursor
-            )
-            logger.info("PostgreSQL Sync Pool created.")
+            with _pg_init_lock:
+                if not pg_pool:
+                    # Enforce public schema for Sync pool too via options
+                    pg_pool = psycopg2.pool.ThreadedConnectionPool(
+                        minconn=settings.DB_POOL_MIN_SIZE,
+                        maxconn=settings.DB_POOL_MAX_SIZE,
+                        dsn=settings.DATABASE_URL,
+                        cursor_factory=RealDictCursor
+                    )
+                    logger.info("PostgreSQL Sync Pool created.")
             
         conn = pg_pool.getconn()
         try:
@@ -341,6 +367,7 @@ def _create_schema(cursor):
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_jobs_filename_status ON jobs(filename, status, created_at DESC);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_jobs_hash_batch ON jobs(file_hash, batch_id);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_jobs_report_status ON jobs(report_status);")
+    _create_snowflake_tables(cursor)
 
 def _create_core_tables_explicit(cursor):
     """Postgres Core Schema (Explicit Public Schema)"""
@@ -415,6 +442,27 @@ def _create_core_tables_explicit(cursor):
     )
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_golden_queries_task ON golden_queries(task_id)")
+    _create_snowflake_tables(cursor)
+
+
+def _create_snowflake_tables(cursor):
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS snowflake_imports (
+            task_id TEXT PRIMARY KEY REFERENCES jobs(task_id) ON DELETE CASCADE,
+            session_fingerprint TEXT NOT NULL,
+            query_id TEXT,
+            phase TEXT NOT NULL DEFAULT 'queued',
+            cancel_requested INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS snowflake_profiles (
+            owner_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            settings_json TEXT NOT NULL,
+            PRIMARY KEY (owner_id, name)
+        )
+    """)
 
 def _enable_vector_extension(cursor):
     cursor.execute("CREATE EXTENSION IF NOT EXISTS vector")
@@ -495,10 +543,9 @@ def get_db_connection():
         try: yield pg_conn
         finally: pg_conn.close()
     else:
-        # SQLite Sync
+        # SQLite Sync (WAL mode is persisted on disk at init_db time)
         conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10.0)
         try:
-            conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
             conn.execute("PRAGMA cache_size=-8000;")
         except Exception:
@@ -527,7 +574,8 @@ async def get_async_db_connection():
             except Exception as e:
                 if conn:
                     try:
-                        await async_pg_pool.release(conn, terminate=True)
+                        conn.terminate()
+                        await async_pg_pool.release(conn)
                     except Exception:
                         pass
                     conn = None
@@ -542,11 +590,10 @@ async def get_async_db_connection():
         finally:
             await async_conn.close()
     else:
-        # SQLite Async
+        # SQLite Async (WAL mode is persisted on disk at init_db time)
         import aiosqlite
         async with aiosqlite.connect(DB_PATH, timeout=10.0) as conn:
             try:
-                await conn.execute("PRAGMA journal_mode=WAL;")
                 await conn.execute("PRAGMA synchronous=NORMAL;")
                 await conn.execute("PRAGMA cache_size=-8000;")
             except Exception:

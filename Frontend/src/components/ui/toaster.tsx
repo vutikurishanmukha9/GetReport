@@ -1,6 +1,7 @@
 import { useToast } from "@/hooks/use-toast";
 import { Toast, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport } from "@/components/ui/toast";
-import { AlertCircle, CheckCircle2, Info, Loader2 } from "lucide-react";
+import { Check, Info, Loader2, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 export function Toaster() {
   const { toasts } = useToast();
@@ -45,34 +46,22 @@ export function Toaster() {
           ? "success"
           : (variant || "default");
 
+        const Icon = isDestructive ? TriangleAlert : isSuccess ? Check : isLoading ? Loader2 : Info;
+        const iconColors = isDestructive ? "bg-destructive/10 text-destructive"
+          : isSuccess ? "bg-success/10 text-success" : "bg-muted text-muted-foreground";
+
         return (
-          <Toast key={id} variant={resolvedVariant as any} {...props}>
-            <div className="flex gap-3 items-start flex-1 min-w-0">
-              <div className="shrink-0 mt-0.5">
-                {isDestructive ? (
-                  <div className="h-8 w-8 rounded-full bg-rose-50 text-rose-600 border border-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:border-rose-500/30 flex items-center justify-center shadow-sm">
-                    <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-                  </div>
-                ) : isSuccess ? (
-                  <div className="h-8 w-8 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-400 dark:border-emerald-500/30 flex items-center justify-center shadow-sm">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-                  </div>
-                ) : isLoading ? (
-                  <div className="h-8 w-8 rounded-full bg-stone-100 text-stone-700 border border-stone-200 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 flex items-center justify-center shadow-sm">
-                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-stone-600 dark:text-zinc-300" strokeWidth={2.2} />
-                  </div>
-                ) : (
-                  <div className="h-8 w-8 rounded-full bg-stone-100 text-stone-700 border border-stone-200 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 flex items-center justify-center shadow-sm">
-                    <Info className="h-4 w-4 shrink-0 text-stone-600 dark:text-zinc-300" strokeWidth={2.2} />
-                  </div>
-                )}
-              </div>
-              <div className="grid gap-0.5 min-w-0 pt-0.5">
+          <Toast key={id} variant={resolvedVariant} {...props}>
+            <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+              <span className={cn("grid size-8 place-items-center rounded-md", iconColors)} aria-hidden="true">
+                <Icon className={cn("size-[1.125rem]", isLoading && "motion-safe:animate-spin")} />
+              </span>
+              <div className="grid min-w-0 gap-1 pt-1">
                 {title && <ToastTitle>{title}</ToastTitle>}
                 {description && <ToastDescription>{description}</ToastDescription>}
+                {action && <div className="mt-1.5">{action}</div>}
               </div>
             </div>
-            {action}
             <ToastClose />
           </Toast>
         );

@@ -48,25 +48,25 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
   onToggleFullscreen,
 }) => {
   return (
-    <div className="px-4 sm:px-6 py-4 border-b border-stone-300/80 dark:border-white/10 bg-[#F3EFE6]/90 dark:bg-[#101218] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+    <div className="px-4 sm:px-6 py-4 border-b border-border bg-secondary flex flex-col xl:flex-row xl:items-center justify-between gap-3">
       <div className="flex items-start sm:items-center gap-3">
-        <div className="h-10 w-10 rounded-xl bg-[#800000]/10 border border-[#800000]/25 dark:bg-emerald-500/10 dark:border-emerald-500/25 flex items-center justify-center shrink-0">
-          <Terminal className="h-5 w-5 text-[#800000] dark:text-emerald-400" />
+        <div className="h-10 w-10 rounded-xl bg-brand/10 border border-brand/25 dark:bg-success/10 dark:border-success/40 flex items-center justify-center shrink-0">
+          <Terminal className="h-5 w-5 text-brand dark:text-success" />
         </div>
         <div className="space-y-0.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="text-base sm:text-lg font-display font-bold tracking-tight text-stone-900 dark:text-white">
+            <h3 className="text-base sm:text-lg font-display font-bold tracking-tight text-foreground">
               DuckDB SQL Studio
             </h3>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-800 border border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/25">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-success/15 text-success border border-success/40 dark:bg-success/10">
+              <span className="h-1.5 w-1.5 rounded-full bg-success/10" />
               In-Process Arrow
             </span>
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-medium bg-stone-200/80 text-stone-700 border border-stone-300 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/10">
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-medium bg-secondary text-foreground border border-border">
               view: <strong>{activeTableName || "dataset"}</strong>
             </span>
           </div>
-          <p className="text-[11px] font-sans text-stone-600 dark:text-zinc-400 tabular-nums">
+          <p className="text-[11px] font-sans text-muted-foreground tabular-nums">
             {selectedTaskId
               ? `${resolvedDatasetName} · ${resolvedRowCount.toLocaleString()} rows × ${columnCount} columns · Read-only sandbox`
               : "Select an audited dataset to run read-only analytical SQL queries"}
@@ -85,7 +85,7 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
               <SelectTrigger
                 id="duckdb-dataset-select"
                 aria-label="Active dataset"
-                className="h-8 max-w-[240px] rounded-[7px] border-stone-300 bg-white px-2.5 text-xs font-mono text-stone-900 dark:border-white/12 dark:bg-[#0D0F16] dark:text-zinc-200"
+                className="h-8 max-w-[240px] rounded-[7px] border-border bg-card px-2.5 text-xs font-mono text-foreground"
               >
                 <SelectValue
                   placeholder={
@@ -100,7 +100,7 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
               <SelectContent align="end">
                 {availableDatasets.map((ds) => (
                   <SelectItem key={ds.task_id} value={ds.task_id} className="text-xs font-mono">
-                    {ds.filename} ({ds.rows.toLocaleString()} rows)
+                    {ds.filename}{ds.rows != null && Number.isFinite(ds.rows) ? ` (${ds.rows.toLocaleString()} rows)` : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -113,7 +113,7 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
           size="sm"
           variant="outline"
           onClick={onToggleInspector}
-          className="h-8 rounded-[7px] border-stone-300 bg-white/90 hover:bg-white text-stone-800 dark:border-white/12 dark:bg-white/[0.05] dark:hover:bg-white/[0.09] dark:text-zinc-200 text-xs gap-1.5 cursor-pointer"
+          className="h-8 rounded-[7px] border-border bg-muted hover:bg-card text-foreground text-xs gap-1.5 cursor-pointer"
           title={showInspector ? "Hide Inspector panel" : "Show Inspector panel"}
         >
           {showInspector ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
@@ -125,7 +125,7 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
           size="sm"
           variant="outline"
           onClick={onToggleFullscreen}
-          className="h-8 rounded-[7px] border-stone-300 bg-white/90 hover:bg-white text-stone-800 dark:border-white/12 dark:bg-white/[0.05] dark:hover:bg-white/[0.09] dark:text-zinc-200 text-xs gap-1.5 cursor-pointer"
+          className="h-8 rounded-[7px] border-border bg-muted hover:bg-card text-foreground text-xs gap-1.5 cursor-pointer"
           aria-label={isFullscreen ? "Exit fullscreen focus mode" : "Enter fullscreen focus mode"}
           title={isFullscreen ? "Exit Focus Mode (Esc)" : "Expand SQL Studio"}
         >

@@ -1,11 +1,12 @@
 import { useState, Suspense, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FileUpload } from "@/components/FileUpload";
+import { AuditBatchPanel } from "@/components/AuditBatchPanel";
 import { DataPreview } from "@/components/DataPreview";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import type { ApiResponse } from "@/types/api";
-import { api } from "@/services/api";
+import { api, type AuditBatch } from "@/services/api";
 import { ChatInterface } from "@/components/ChatInterface";
 import { Loader2 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -20,52 +21,33 @@ const ReportGeneration = lazyWithRetry(
 
 export type AppStep = "upload" | "preview" | "generating" | "complete";
 
-interface AuditHistoryEntry {
-  task_id: string;
-  filename: string;
-  created_at: string;
-  rows?: number;
-  columns?: number;
-  grade?: string;
-  score?: number;
-  status: string;
-}
-
-function saveAuditToHistory(entry: AuditHistoryEntry): void {
-  try {
-    const raw = localStorage.getItem("getreport_audit_history");
-    const parsed: AuditHistoryEntry[] = raw ? JSON.parse(raw) : [];
-    const filtered = Array.isArray(parsed)
-      ? parsed.filter((item) => item.task_id !== entry.task_id)
-      : [];
-    const next = [entry, ...filtered].slice(0, 25);
-    localStorage.setItem("getreport_audit_history", JSON.stringify(next));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 function WorkspaceUploadSection({
   onFileUploaded,
   sampleParam,
+  requestedAudit,
+  onAuditBatchStarted,
 }: {
   onFileUploaded: (data: ApiResponse, taskId: string) => void;
   sampleParam?: string;
+  requestedAudit: { taskId: string; revision: number } | null;
+  onAuditBatchStarted: (batch: AuditBatch) => void;
 }) {
   return (
-    <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16 max-w-6xl space-y-8 animate-in fade-in duration-300">
-      <div className="text-center space-y-3">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-200/60 border border-stone-300 text-stone-700 dark:bg-white/[0.04] dark:border-white/10 dark:text-zinc-300 text-[11px] font-mono font-semibold tracking-wide">
-          <span>Ingestion & In-Memory Pipeline</span>
-        </div>
-        <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-black text-stone-900 dark:text-white tracking-[-0.03em] leading-tight">
-          Data Ingestion Workspace
-        </h1>
-        <p className="text-sm sm:text-base text-stone-600 dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
-          Ingest your CSV or Excel ledger to begin the automated schema inference, data hygiene audit, and AI synthesis.
+    <div className="site-container space-y-5 py-6 sm:space-y-6 sm:py-8">
+      <header className="workbench-heading mx-auto max-w-3xl border-b-0 px-2 pt-2 text-center sm:pt-4">
+        <p className="page-eyebrow mb-2">Dataset ingestion</p>
+        <h1>Start a data audit</h1>
+        <p className="mx-auto mt-3 max-w-[54ch] text-balance text-sm leading-relaxed text-muted-foreground sm:text-base">
+          Inspect a dataset, audit several files separately, or preview a join before auditing the combined data.
         </p>
-      </div>
-      <FileUpload onFileUploaded={onFileUploaded} initialSampleId={sampleParam} />
+      </header>
+      <FileUpload
+        key={requestedAudit?.revision ?? 0}
+        onFileUploaded={onFileUploaded}
+        initialSampleId={requestedAudit ? undefined : sampleParam}
+        initialAuditTaskId={requestedAudit?.taskId}
+        onAuditBatchStarted={onAuditBatchStarted}
+      />
     </div>
   );
 }
@@ -119,7 +101,7 @@ function WorkspaceReportSection({
       </ErrorBoundary>
 
       {step === "complete" && taskId && (
-        <div className="animate-in fade-in slide-in-from-bottom-8 duration-700 delay-300">
+        <div className="slide-in-from-bottom-8 duration-700 delay-300">
           <ChatInterface taskId={taskId} onOpenInSqlStudio={onOpenInSqlStudio} />
         </div>
       )}
@@ -132,10 +114,13 @@ export const Workspace = () => {
   const { toast } = useToast();
   const sampleParam = searchParams.get("sample") || undefined;
   const urlTaskId = searchParams.get("taskId") || undefined;
+  const batchId = searchParams.get("batchId");
   const initialTabParam = searchParams.get("tab") || undefined;
   const [step, setStep] = useState<AppStep>("upload");
   const [apiData, setApiData] = useState<ApiResponse | null>(null);
   const [taskId, setTaskId] = useState<string | null>(urlTaskId || null);
+  const [requestedAudit, setRequestedAudit] = useState<{ taskId: string; revision: number } | null>(null);
+  const [failedBatchFiles, setFailedBatchFiles] = useState<AuditBatch["tasks"]>([]);
   const [isHydratingTask, setIsHydratingTask] = useState<boolean>(Boolean(urlTaskId));
   const [requestedTab, setRequestedTab] = useState<{ tab: string; nonce: number } | null>(() =>
     initialTabParam ? { tab: initialTabParam, nonce: 1 } : null,
@@ -184,7 +169,11 @@ export const Workspace = () => {
           description: "The previous workspace session could not be restored from ephemeral storage.",
           variant: "destructive",
         });
-        setSearchParams({}, { replace: true });
+        setSearchParams(current => {
+          const next = new URLSearchParams(current);
+          next.delete("taskId");
+          return next;
+        }, { replace: true });
         setTaskId(null);
       })
       .finally(() => {
@@ -200,19 +189,8 @@ export const Workspace = () => {
     setApiData(data);
     setTaskId(newTaskId);
     setStep("preview");
-    setSearchParams({ taskId: newTaskId }, { replace: true });
-
-    saveAuditToHistory({
-      task_id: newTaskId,
-      filename: data.filename,
-      created_at: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      rows: data.info?.rows,
-      columns: Array.isArray(data.info?.columns) ? data.info.columns.length : undefined,
-      grade: data.analysis?.confidence_scores?.dataset_grade,
-      score: data.analysis?.confidence_scores?.dataset_confidence,
-      status: "COMPLETED",
-    });
-  }, [setSearchParams]);
+    setSearchParams(batchId ? { taskId: newTaskId, batchId } : { taskId: newTaskId }, { replace: true });
+  }, [batchId, setSearchParams]);
 
   const handleGenerateReport = useCallback(() => {
     setStep("generating");
@@ -226,17 +204,48 @@ export const Workspace = () => {
     setStep("upload");
     setApiData(null);
     setTaskId(null);
-    setSearchParams({}, { replace: true });
-  }, [setSearchParams]);
+    setRequestedAudit(null);
+    setSearchParams(batchId ? { batchId } : {}, { replace: true });
+  }, [batchId, setSearchParams]);
+
+  const handleBatchStarted = (batch: AuditBatch) => {
+    setFailedBatchFiles(batch.tasks.filter(task => !task.task_id && task.error));
+    setRequestedAudit(null);
+    setSearchParams({ batchId: batch.batch_id }, { replace: true });
+  };
+
+  const openBatchAudit = (id: string) => {
+    setApiData(null);
+    setTaskId(null);
+    setIsHydratingTask(false);
+    setStep("upload");
+    setRequestedAudit(previous => ({ taskId: id, revision: (previous?.revision ?? 0) + 1 }));
+    setSearchParams(batchId ? { batchId } : {}, { replace: true });
+  };
+
+  const hideBatch = () => {
+    setFailedBatchFiles([]);
+    setSearchParams(current => {
+      const next = new URLSearchParams(current);
+      next.delete("batchId");
+      return next;
+    }, { replace: true });
+  };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F2EB] text-stone-900 dark:bg-[#07080a] dark:text-zinc-100 relative">
-      {/* Technical Background Grid & Film Grain */}
-      <div className="absolute inset-0 bg-[radial-gradient(rgba(0,0,0,0.05)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none opacity-40" />
-      <div className="hero-grain-overlay" />
+    <div className="min-h-screen flex flex-col bg-background text-foreground relative">
       <Header onReset={handleReset} showReset={step !== "upload"} />
 
-      <main className="flex-1 pt-20 sm:pt-24 relative z-10">
+      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10">
+        {(step === "generating" || isHydratingTask) && <h1 className="sr-only">Dataset audit</h1>}
+        {batchId && <AuditBatchPanel
+          key={batchId}
+          batchId={batchId}
+          activeTaskId={taskId ?? requestedAudit?.taskId}
+          submissionErrors={failedBatchFiles}
+          onOpenTask={openBatchAudit}
+          onClose={hideBatch}
+        />}
         {isHydratingTask && !apiData && (
           <div className="flex flex-col items-center justify-center p-16 space-y-4">
             <Loader2 className="h-8 w-8 text-primary animate-spin" />
@@ -247,7 +256,12 @@ export const Workspace = () => {
         )}
 
         {step === "upload" && !isHydratingTask && (
-          <WorkspaceUploadSection onFileUploaded={handleFileUploaded} sampleParam={sampleParam} />
+          <WorkspaceUploadSection
+            onFileUploaded={handleFileUploaded}
+            sampleParam={sampleParam}
+            requestedAudit={requestedAudit}
+            onAuditBatchStarted={handleBatchStarted}
+          />
         )}
 
         {step === "preview" && apiData && (

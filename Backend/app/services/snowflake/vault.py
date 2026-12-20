@@ -69,6 +69,10 @@ class EncryptedSessionVault:
         # Process-level connection pool for fast interactive browse/preview (session_id -> (conn, last_used_timestamp))
         self._conn_pool: Dict[str, Tuple[Any, float]] = {}
         self._pool_lock = threading.Lock()
+        # Local cooperative cancellation & active query fallbacks when Redis is unavailable
+        self._cancel_flags: Dict[str, float] = {}
+        self._active_queries: Dict[str, Tuple[str, float]] = {}
+        self._task_state_lock = threading.Lock()
 
     def _derive_key(self, user_id: str, salt: bytes) -> bytes:
         """Derives a 256-bit AES key using HKDF-SHA256 bound to the user_id."""
@@ -243,6 +247,82 @@ class EncryptedSessionVault:
         """Caches an active connection in the process pool."""
         with self._pool_lock:
             self._conn_pool[session_id] = (conn, time.time())
+
+    def mark_cancelled(self, task_id: str, ttl_seconds: int = 300) -> None:
+        """Record a task cancellation flag in Redis and in-memory fallback."""
+        now = time.time()
+        with self._task_state_lock:
+            self._cancel_flags[task_id] = now + ttl_seconds
+        redis_client = self._get_redis_client()
+        if redis_client:
+            try:
+                redis_client.set(f"snowflake:cancel:{task_id}", "1", ex=ttl_seconds)
+            except Exception as err:
+                logger.debug("Could not persist cancel flag in Redis for %s: %s", task_id, err)
+
+    def is_cancelled(self, task_id: str) -> bool:
+        """Check whether cooperative cancellation was requested in Redis or memory."""
+        with self._task_state_lock:
+            exp_ts = self._cancel_flags.get(task_id)
+            if exp_ts is not None:
+                if time.time() <= exp_ts:
+                    return True
+                self._cancel_flags.pop(task_id, None)
+        redis_client = self._get_redis_client()
+        if redis_client:
+            try:
+                return bool(redis_client.get(f"snowflake:cancel:{task_id}"))
+            except Exception:
+                pass
+        return False
+
+    def clear_cancellation(self, task_id: str) -> None:
+        with self._task_state_lock:
+            self._cancel_flags.pop(task_id, None)
+        redis_client = self._get_redis_client()
+        if redis_client:
+            try:
+                redis_client.delete(f"snowflake:cancel:{task_id}")
+            except Exception:
+                pass
+
+    def set_active_query(self, task_id: str, sfqid: str, ttl_seconds: int = 600) -> None:
+        now = time.time()
+        with self._task_state_lock:
+            self._active_queries[task_id] = (sfqid, now + ttl_seconds)
+        redis_client = self._get_redis_client()
+        if redis_client:
+            try:
+                redis_client.set(f"snowflake:active_query:{task_id}", sfqid, ex=ttl_seconds)
+            except Exception:
+                pass
+
+    def get_active_query(self, task_id: str) -> Optional[str]:
+        with self._task_state_lock:
+            entry = self._active_queries.get(task_id)
+            if entry is not None:
+                sfqid, exp_ts = entry
+                if time.time() <= exp_ts:
+                    return sfqid
+                self._active_queries.pop(task_id, None)
+        redis_client = self._get_redis_client()
+        if redis_client:
+            try:
+                val = redis_client.get(f"snowflake:active_query:{task_id}")
+                return val.decode("utf-8") if isinstance(val, bytes) else val
+            except Exception:
+                pass
+        return None
+
+    def clear_active_query(self, task_id: str) -> None:
+        with self._task_state_lock:
+            self._active_queries.pop(task_id, None)
+        redis_client = self._get_redis_client()
+        if redis_client:
+            try:
+                redis_client.delete(f"snowflake:active_query:{task_id}")
+            except Exception:
+                pass
 
 
 _default_vault: Optional[EncryptedSessionVault] = None

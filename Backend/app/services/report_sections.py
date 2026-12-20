@@ -697,8 +697,8 @@ def _build_quality_flags_section(
     story.append(Spacer(1, 0.1 * inch))
 
     for col_name, flags in analysis_results["column_quality_flags"].items():
-        flag_text = "<br/>".join(f"• {flag}" for flag in flags)
-        flag_para = Paragraph(f"<b>{col_name}</b><br/>{flag_text}", styles["WarningText"])
+        flag_text = "<br/>".join(f"• {_esc(flag)}" for flag in flags)
+        flag_para = Paragraph(f"<b>{_esc(col_name)}</b><br/>{flag_text}", styles["WarningText"])
         warning_box = Table([[flag_para]], colWidths=[6.0 * inch])
         warning_box.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), Brand.WARNING_BG),
@@ -740,12 +740,12 @@ def _build_visualizations(
         title = f"Relationship: {columns}" if columns else "Relationship Scatter Plot"
         img = _decode_image(image, 4.8 * inch, 2.8 * inch, title, meta)
         if img:
-            story.append(Paragraph(title, styles["SectionHeading"]))
+            story.append(Paragraph(_esc(title), styles["SectionHeading"]))
             story.append(img)
             story.append(Spacer(1, 0.12 * inch))
             has_any_chart = True
         else:
-            story.append(Paragraph(f"{title} could not be rendered.", styles["Body"]))
+            story.append(Paragraph(f"{_esc(title)} could not be rendered.", styles["Body"]))
 
     if "distributions" in charts and charts["distributions"]:
         story.append(Paragraph("Feature Distributions", styles["SectionHeading"]))
@@ -753,13 +753,13 @@ def _build_visualizations(
             col_label = dist.get("column", "Unknown")
             img = _decode_image(dist.get("image", ""), 4.8 * inch, 2.4 * inch, f"Distribution: {col_label}", meta)
             if img:
-                story.append(Paragraph(f"Distribution of {col_label}", styles["SubHeading"]))
+                story.append(Paragraph(f"Distribution of {_esc(col_label)}", styles["SubHeading"]))
                 story.append(img)
                 story.append(Spacer(1, 0.1 * inch))
                 has_any_chart = True
             else:
-                story.append(Paragraph(f"Distribution of {col_label}", styles["SubHeading"]))
-                story.append(Paragraph(f"Distribution chart for '{col_label}' could not be rendered.", styles["Body"]))
+                story.append(Paragraph(f"Distribution of {_esc(col_label)}", styles["SubHeading"]))
+                story.append(Paragraph(f"Distribution chart for '{_esc(col_label)}' could not be rendered.", styles["Body"]))
                 story.append(Spacer(1, 0.1 * inch))
 
     if "bar_charts" in charts and charts["bar_charts"]:
@@ -768,12 +768,12 @@ def _build_visualizations(
             col_label = bar.get("column", "Unknown")
             img = _decode_image(bar.get("image", ""), 4.8 * inch, 2.5 * inch, f"Bar Chart: {col_label}", meta)
             if img:
-                story.append(Paragraph(f"Bar Chart: {col_label}", styles["SubHeading"]))
+                story.append(Paragraph(f"Bar Chart: {_esc(col_label)}", styles["SubHeading"]))
                 story.append(img)
                 story.append(Spacer(1, 0.1 * inch))
                 has_any_chart = True
             else:
-                story.append(Paragraph(f"Bar chart for '{col_label}' could not be rendered.", styles["Body"]))
+                story.append(Paragraph(f"Bar chart for '{_esc(col_label)}' could not be rendered.", styles["Body"]))
 
     if "boxplots" in charts and charts["boxplots"]:
         story.append(Paragraph("Category vs Numeric Analysis", styles["SectionHeading"]))
@@ -781,12 +781,12 @@ def _build_visualizations(
             col_label = box.get("column", "Unknown")
             img = _decode_image(box.get("image", ""), 4.8 * inch, 2.5 * inch, f"Boxplot: {col_label}", meta)
             if img:
-                story.append(Paragraph(f"Spread: {col_label}", styles["SubHeading"]))
+                story.append(Paragraph(f"Spread: {_esc(col_label)}", styles["SubHeading"]))
                 story.append(img)
                 story.append(Spacer(1, 0.1 * inch))
                 has_any_chart = True
             else:
-                story.append(Paragraph(f"Boxplot for '{col_label}' could not be rendered.", styles["Body"]))
+                story.append(Paragraph(f"Boxplot for '{_esc(col_label)}' could not be rendered.", styles["Body"]))
 
     if "trend_charts" in charts and charts["trend_charts"]:
         story.append(Paragraph("Trend Analysis", styles["SectionHeading"]))
@@ -1116,17 +1116,17 @@ def _build_smart_schema_section(
         for issue in issues[:5]:
             severity = issue.get("severity", "medium")
             sev_icon = "[HIGH]" if severity == "high" else "[MED]" if severity == "medium" else "[LOW]"
-            issue_text = f"{sev_icon} <b>{issue.get('column', '')}</b>: {issue.get('description', '')}"
+            issue_text = f"{sev_icon} <b>{_esc(issue.get('column', ''))}</b>: {_esc(issue.get('description', ''))}"
             story.append(Paragraph(issue_text, styles["Normal"]))
             if issue.get("suggestion"):
-                story.append(Paragraph(f"  Suggestion: {issue.get('suggestion')}", styles["Body"]))
+                story.append(Paragraph(f"  Suggestion: {_esc(issue.get('suggestion'))}", styles["Body"]))
         story.append(Spacer(1, 0.1 * inch))
 
     relationships = schema.get("relationships", [])
     if relationships:
         story.append(Paragraph("<b>Detected Relationships</b>", styles["TableCaption"]))
         for rel in relationships[:3]:
-            rel_text = f"{rel.get('source', '')} -> {rel.get('target', '')} ({rel.get('type', '')})"
+            rel_text = f"{_esc(rel.get('source', ''))} -&gt; {_esc(rel.get('target', ''))} ({_esc(rel.get('type', ''))})"
             story.append(Paragraph(rel_text, styles["Normal"]))
 
     story.extend(_divider())
@@ -1183,15 +1183,15 @@ def _build_recommendations_section(
         priority = rec.get("priority", "medium")
         prio_label = priority.upper()
         text_color = priority_text_colors.get(priority, colors.black)
-        title_text = f"<font color='{text_color.hexval()}'><b>[{prio_label}]</b></font> {rec.get('title', '')}"
+        title_text = f"<font color='{text_color.hexval()}'><b>[{_esc(prio_label)}]</b></font> {_esc(rec.get('title', ''))}"
         story.append(Paragraph(title_text, styles["Normal"]))
         category = rec.get("category", "").replace("_", " ").title()
-        story.append(Paragraph(f"<i>{category}</i>: {rec.get('description', '')}", styles["Body"]))
-        story.append(Paragraph(f"<b>Action:</b> {rec.get('action', '')}", styles["Body"]))
+        story.append(Paragraph(f"<i>{_esc(category)}</i>: {_esc(rec.get('description', ''))}", styles["Body"]))
+        story.append(Paragraph(f"<b>Action:</b> {_esc(rec.get('action', ''))}", styles["Body"]))
 
         code_hint = rec.get("code_hint")
         if code_hint:
-            code_text = f"<font name='Courier' size='8' color='#0369a1'><b>→</b> {code_hint}</font>"
+            code_text = f"<font name='Courier' size='8' color='#0369a1'><b>→</b> {_esc(code_hint)}</font>"
             code_para = Paragraph(code_text, styles["Body"])
             code_table = Table([[code_para]], colWidths=[5.8 * inch])
             code_table.setStyle(TableStyle([
@@ -1242,7 +1242,7 @@ def _build_confidence_scores_section(
     low_count = confidence_data.get("low_confidence_count", 0)
 
     story.append(Paragraph(
-        f"<b>Dataset Grade: {dataset_grade}</b> ({dataset_conf:.0f}% confidence) — "
+        f"<b>Dataset Grade: {_esc(dataset_grade)}</b> ({dataset_conf:.0f}% confidence) — "
         f"{high_count} high-confidence columns, {low_count} low-confidence columns",
         styles["Normal"]
     ))
@@ -1252,7 +1252,7 @@ def _build_confidence_scores_section(
     if critical:
         story.append(Paragraph("<b>Issues Detected:</b>", styles["Normal"]))
         for issue in critical[:5]:
-            story.append(Paragraph(f"• {issue}", styles["Body"]))
+            story.append(Paragraph(f"• {_esc(issue)}", styles["Body"]))
         story.append(Spacer(1, 0.1 * inch))
 
     columns = confidence_data.get("columns", [])

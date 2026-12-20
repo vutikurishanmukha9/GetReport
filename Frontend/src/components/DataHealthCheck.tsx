@@ -43,7 +43,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { InspectionReport, CleaningRulesMap, QualityIssue } from "@/types/api";
+import type { AnalysisResult, InspectionReport, CleaningRulesMap, QualityIssue } from "@/types/api";
 
 const KNOWN_ACTIONS = new Set([
     "default",
@@ -160,63 +160,64 @@ const getActionIcon = (action: string) => {
         case "cap_outliers":
         case "replace_outliers_median":
         case "winsorize":
-            return <SlidersHorizontal className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
+            return <SlidersHorizontal className="w-3.5 h-3.5 text-warning shrink-0" />;
         case "flag_outliers":
-            return <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />;
+            return <CheckCircle2 className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "log1p_transform":
-            return <TrendingUp className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+            return <TrendingUp className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "drop_rows":
         case "drop_column":
         case "drop_duplicate_rows":
         case "drop_empty_rows":
-            return <Trash2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />;
+            return <Trash2 className="w-3.5 h-3.5 text-destructive shrink-0" />;
         case "drop_duplicate_keys":
         case "keep_first":
         case "keep_last":
-            return <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+            return <Layers className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "coerce_numeric":
-            return <Hash className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+            return <Hash className="w-3.5 h-3.5 text-success shrink-0" />;
         case "parse_date":
-            return <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />;
+            return <Calendar className="w-3.5 h-3.5 text-success shrink-0" />;
         case "clean_masked_nulls":
         case "nullify_sentinel":
-            return <SlidersHorizontal className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
+            return <SlidersHorizontal className="w-3.5 h-3.5 text-warning shrink-0" />;
         case "nullify_out_of_range":
         case "nullify_invalid_regex":
-            return <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
+            return <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />;
         case "clean_text":
-            return <Type className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />;
+            return <Type className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "fix_mojibake":
-            return <SlidersHorizontal className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />;
+            return <SlidersHorizontal className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "standardize_categories":
-            return <SlidersHorizontal className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />;
+            return <SlidersHorizontal className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "cast_boolean":
-            return <ToggleLeft className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+            return <ToggleLeft className="w-3.5 h-3.5 text-success shrink-0" />;
         case "keep_as_text":
-            return <Type className="w-3.5 h-3.5 text-stone-600 dark:text-zinc-300 shrink-0" />;
+            return <Type className="w-3.5 h-3.5 text-muted-foreground shrink-0" />;
         case "fill_median":
-            return <Calculator className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+            return <Calculator className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "fill_mean":
-            return <BarChart2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+            return <BarChart2 className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "fill_mode":
-            return <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+            return <SlidersHorizontal className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "fill_value":
-            return <Tag className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+            return <Tag className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "fill_group_median":
-            return <Layers className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />;
+            return <Layers className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "add_missing_indicator":
-            return <PlusCircle className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />;
+            return <PlusCircle className="w-3.5 h-3.5 text-brand shrink-0" />;
         case "hash_pii":
-            return <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
+            return <ShieldAlert className="w-3.5 h-3.5 text-warning shrink-0" />;
         case "default":
-            return <RotateCcw className="w-3.5 h-3.5 text-stone-400 dark:text-zinc-500 shrink-0" />;
+            return <RotateCcw className="w-3.5 h-3.5 text-muted-foreground shrink-0" />;
         default:
-            return <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500 dark:text-zinc-400 shrink-0" />;
+            return <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground shrink-0" />;
     }
 };
 
 interface DataHealthCheckProps {
     report: InspectionReport;
+    snowflakeMeta?: AnalysisResult["snowflake_meta"];
     onContinue: (rules: CleaningRulesMap) => void;
     isProcessing: boolean;
     rules?: CleaningRulesMap;
@@ -228,6 +229,7 @@ interface DataHealthCheckProps {
 
 export const DataHealthCheck = ({
     report,
+    snowflakeMeta,
     onContinue,
     isProcessing,
     rules: controlledRules,
@@ -283,7 +285,13 @@ export const DataHealthCheck = ({
         let appliedCount = 0;
         let skippedCount = 0;
         (report?.issues || []).forEach(issue => {
-            if (issue.column && issue.column !== "Multiple" && issue.action && issue.action !== "default") {
+            if (
+                issue.column &&
+                issue.column !== "Multiple" &&
+                issue.action &&
+                issue.action !== "default" &&
+                !(issue.column in updated)
+            ) {
                 const conf = issue.confidence_score ?? 100;
                 if (conf >= 90) {
                     const normalizedAction = normalizeRuleAction(issue.action);
@@ -313,7 +321,13 @@ export const DataHealthCheck = ({
         let destructiveSkipped = 0;
 
         (report?.issues || []).forEach(issue => {
-            if (issue.column && issue.column !== "Multiple" && issue.action && issue.action !== "default") {
+            if (
+                issue.column &&
+                issue.column !== "Multiple" &&
+                issue.action &&
+                issue.action !== "default" &&
+                !(issue.column in updated)
+            ) {
                 const normalizedAction = normalizeRuleAction(issue.action);
 
                 if (!DESTRUCTIVE_ACTIONS.has(normalizedAction)) {
@@ -372,7 +386,7 @@ export const DataHealthCheck = ({
     }, [report]);
 
     return (
-        <div className="space-y-8 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="space-y-8 max-w-4xl mx-auto slide-in-from-bottom-4 duration-500">
 
             {/* Header Section */}
             <div className="text-center space-y-2 max-w-xl mx-auto">
@@ -385,24 +399,33 @@ export const DataHealthCheck = ({
                 </p>
             </div>
 
+            {snowflakeMeta && (
+                <p className="rounded-lg border bg-muted/40 p-3 text-sm">
+                    Snowflake extract: {snowflakeMeta.truncated
+                        ? (snowflakeMeta.sampled ? "Sampled and truncated at the extract limit" : "Truncated at the extract limit")
+                        : (snowflakeMeta.sampled ? "Sampled results" : "Complete results for the submitted query")}
+                    {snowflakeMeta.total_rows != null && ` · ${snowflakeMeta.total_rows.toLocaleString()} rows`}
+                </p>
+            )}
+
             {/* Global Warnings */}
             {(report?.issues || []).flatMap((issue) => {
                 if (issue.column !== "Multiple") return [];
                 return [
-                    <div key={`global-warning-${issue.type}-${issue.count}`} className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 p-5 rounded-2xl flex items-start gap-4 shadow-sm animate-in fade-in duration-300">
-                        <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0 shadow-2xs">
+                    <div key={`global-warning-${issue.type}-${issue.count}`} className="border border-warning/40 p-5 rounded-lg flex items-start gap-4 duration-300 bg-warning/10">
+                        <div className="w-10 h-10 rounded-xl bg-warning/20 text-warning border border-warning/40 flex items-center justify-center shrink-0">
                             <AlertTriangle className="h-5 w-5" />
                         </div>
                         <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2">
-                                <h4 className="text-sm font-sans font-semibold text-amber-300">
+                                <h4 className="text-sm font-sans font-semibold text-warning">
                                     {issue.type === 'partial_duplicates' ? "Ambiguous Data Detected" : "Quality Warning"}
                                 </h4>
-                                <span className="text-[10px] font-sans font-bold tabular-nums px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                <span className="text-[10px] font-sans font-bold tabular-nums px-2 py-0.5 rounded-full bg-warning/20 text-warning border border-warning/40">
                                     {issue.count} rows
                                 </span>
                             </div>
-                            <p className="text-xs text-amber-200/90 mt-1 font-sans leading-relaxed">
+                            <p className="text-xs text-warning mt-1 font-sans leading-relaxed">
                                 {issue.type === 'partial_duplicates'
                                     ? `Found ${issue.count} rows that look identical across data attributes but have different identifiers. Review rules below.`
                                     : `System detected ${issue.count} potential quality conflicts across multiple attributes.`
@@ -415,17 +438,17 @@ export const DataHealthCheck = ({
 
             {/* Strategy Presets Toolbar */}
             {columnsWithIssues.length > 0 && (
-                <div className="bg-[#FAF8F5] dark:bg-[#0c0d12] border border-stone-200/90 dark:border-white/10 p-3.5 sm:p-4 rounded-2xl space-y-3 shadow-2xs">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-200/80 dark:border-white/5 pb-2.5">
+                <div className="bg-card border border-border p-3.5 sm:p-4 rounded-lg space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-2.5">
                         <div className="flex items-center gap-2 flex-wrap">
-                            <SlidersHorizontal className="w-4 h-4 text-[#800000] dark:text-primary" />
-                            <span className="text-xs font-semibold text-stone-900 dark:text-foreground tracking-tight">
+                            <SlidersHorizontal className="w-4 h-4 text-brand" />
+                            <span className="text-xs font-semibold text-foreground tracking-tight">
                                 Auto-Suggestion Presets
                             </span>
-                            <span className="text-[11px] font-sans font-medium tabular-nums px-2 py-0.5 rounded-md bg-stone-200/70 text-stone-700 border border-stone-300/80 dark:bg-white/5 dark:text-zinc-400 dark:border-white/10">
+                            <span className="text-[11px] font-sans font-medium tabular-nums px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border">
                                 {columnsWithIssues.length} columns flagged
                             </span>
-                            <span className="text-[11px] font-sans font-medium tabular-nums px-2 py-0.5 rounded-md bg-stone-900/5 text-stone-800 border border-stone-300/60 dark:bg-white/10 dark:text-zinc-300 dark:border-white/15">
+                            <span className="text-[11px] font-sans font-medium tabular-nums px-2 py-0.5 rounded-md bg-muted text-foreground border border-border">
                                 {activePreset === "all" && `All Suggestions (${activeRulesCount} rules)`}
                                 {activePreset === "conservative" && `Conservative (${activeRulesCount} safe rules)`}
                                 {activePreset === "high" && `High-Confidence (${activeRulesCount} rules)`}
@@ -433,7 +456,7 @@ export const DataHealthCheck = ({
                                 {activePreset === "custom" && `Custom (${activeRulesCount} active)`}
                             </span>
                         </div>
-                        <div className="text-[11px] text-stone-500 dark:text-muted-foreground font-sans">
+                        <div className="text-[11px] text-muted-foreground font-sans">
                             Select a preset to reconfigure all column actions below
                         </div>
                     </div>
@@ -447,11 +470,11 @@ export const DataHealthCheck = ({
                             className={cn(
                                 "text-xs h-9 px-3.5 rounded-xl cursor-pointer transition-all duration-150 font-sans flex items-center gap-2 select-none",
                                 activePreset === "all"
-                                    ? "bg-[#800000] hover:bg-[#6b0000] text-white border-[#800000] dark:bg-zinc-100 dark:hover:bg-zinc-200 dark:text-zinc-950 dark:border-white shadow-xs font-semibold active:scale-[0.98]"
-                                    : "bg-white hover:bg-stone-50 text-stone-700 hover:text-stone-950 border border-stone-200/90 dark:bg-zinc-900/80 dark:hover:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white dark:border-white/10 shadow-2xs font-medium active:scale-[0.98]"
+                                    ? "bg-primary hover:bg-primary/90 text-primary-foreground border-primary font-semibold active:scale-[0.98]"
+                                    : "bg-card hover:bg-accent text-foreground hover:text-foreground border border-border font-medium active:scale-[0.98]"
                             )}
                         >
-                            <Layers className={cn("w-3.5 h-3.5 shrink-0", activePreset === "all" ? "text-white dark:text-zinc-950" : "text-stone-500 dark:text-zinc-400")} />
+                            <Layers className={cn("w-3.5 h-3.5 shrink-0", activePreset === "all" ? "text-foreground" : "text-muted-foreground")} />
                             <span>Apply All Suggestions</span>
                         </Button>
 
@@ -463,11 +486,11 @@ export const DataHealthCheck = ({
                             className={cn(
                                 "text-xs h-9 px-3.5 rounded-xl cursor-pointer transition-all duration-150 font-sans flex items-center gap-2 select-none",
                                 activePreset === "conservative"
-                                    ? "bg-[#800000] hover:bg-[#6b0000] text-white border-[#800000] dark:bg-zinc-100 dark:hover:bg-zinc-200 dark:text-zinc-950 dark:border-white shadow-xs font-semibold active:scale-[0.98]"
-                                    : "bg-white hover:bg-stone-50 text-stone-700 hover:text-stone-950 border border-stone-200/90 dark:bg-zinc-900/80 dark:hover:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white dark:border-white/10 shadow-2xs font-medium active:scale-[0.98]"
+                                    ? "bg-primary hover:bg-primary/90 text-primary-foreground border-primary font-semibold active:scale-[0.98]"
+                                    : "bg-card hover:bg-accent text-foreground hover:text-foreground border border-border font-medium active:scale-[0.98]"
                             )}
                         >
-                            <ShieldCheck className={cn("w-3.5 h-3.5 shrink-0", activePreset === "conservative" ? "text-white dark:text-zinc-950" : "text-stone-500 dark:text-zinc-400")} />
+                            <ShieldCheck className={cn("w-3.5 h-3.5 shrink-0", activePreset === "conservative" ? "text-foreground" : "text-muted-foreground")} />
                             <span>Conservative (Safe Only)</span>
                         </Button>
 
@@ -479,17 +502,17 @@ export const DataHealthCheck = ({
                             className={cn(
                                 "text-xs h-9 px-3.5 rounded-xl cursor-pointer transition-all duration-150 font-sans flex items-center gap-2 select-none",
                                 activePreset === "high"
-                                    ? "bg-[#800000] hover:bg-[#6b0000] text-white border-[#800000] dark:bg-zinc-100 dark:hover:bg-zinc-200 dark:text-zinc-950 dark:border-white shadow-xs font-semibold active:scale-[0.98]"
-                                    : "bg-white hover:bg-stone-50 text-stone-700 hover:text-stone-950 border border-stone-200/90 dark:bg-zinc-900/80 dark:hover:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white dark:border-white/10 shadow-2xs font-medium active:scale-[0.98]"
+                                    ? "bg-primary hover:bg-primary/90 text-primary-foreground border-primary font-semibold active:scale-[0.98]"
+                                    : "bg-card hover:bg-accent text-foreground hover:text-foreground border border-border font-medium active:scale-[0.98]"
                             )}
                         >
-                            <CheckCheck className={cn("w-3.5 h-3.5 shrink-0", activePreset === "high" ? "text-white dark:text-zinc-950" : "text-stone-500 dark:text-zinc-400")} />
+                            <CheckCheck className={cn("w-3.5 h-3.5 shrink-0", activePreset === "high" ? "text-foreground" : "text-muted-foreground")} />
                             <span>Apply High-Confidence</span>
                             <span className={cn(
                                 "text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-md tabular-nums leading-none",
                                 activePreset === "high"
-                                    ? "bg-white/20 text-white dark:bg-black/15 dark:text-zinc-950"
-                                    : "bg-stone-100 text-stone-600 border border-stone-200/80 dark:bg-white/10 dark:text-zinc-300 dark:border-white/5"
+                                    ? "bg-muted text-foreground"
+                                    : "bg-muted text-muted-foreground border border-border"
                             )}>
                                 {highConfidenceCount}
                             </span>
@@ -503,8 +526,8 @@ export const DataHealthCheck = ({
                             className={cn(
                                 "text-xs h-9 px-3 rounded-xl cursor-pointer transition-all duration-150 font-sans flex items-center gap-1.5 sm:ml-auto select-none",
                                 activePreset === "raw"
-                                    ? "bg-stone-900 text-white border-stone-900 dark:bg-zinc-200 dark:text-zinc-950 dark:border-white shadow-xs font-semibold"
-                                    : "bg-transparent hover:bg-stone-200/50 text-stone-600 hover:text-stone-900 border border-dashed border-stone-300 hover:border-stone-400 dark:border-white/15 dark:text-zinc-400 dark:hover:text-zinc-200"
+                                    ? "bg-primary text-foreground border-border font-semibold"
+                                    : "bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground border border-dashed border-border hover:border-border"
                             )}
                         >
                             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
@@ -532,26 +555,24 @@ export const DataHealthCheck = ({
                         <Card
                             key={col.name}
                             className={cn(
-                                "rounded-xl border transition-all duration-200 overflow-hidden flex flex-col justify-between shadow-2xs hover:shadow-xs",
-                                isActionActive
-                                    ? "bg-white dark:bg-[#11131a] border-stone-200/90 dark:border-white/10 border-t-2 border-t-[#800000] dark:border-t-zinc-200"
-                                    : "bg-stone-50/60 dark:bg-[#11131a]/60 border-stone-200/70 dark:border-white/5 opacity-85"
+                                "rounded-xl border border-border transition-colors duration-200 overflow-hidden flex flex-col justify-between",
+                                isActionActive ? "bg-card" : "bg-muted opacity-85"
                             )}
                         >
-                            <CardHeader className="p-3.5 pb-2.5 border-b border-stone-100 dark:border-white/5 bg-stone-50/50 dark:bg-white/[0.015] space-y-1.5">
+                            <CardHeader className="p-3.5 pb-2.5 border-b border-border bg-muted space-y-1.5">
                                 <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                                        <CardTitle className="text-xs font-mono font-semibold text-stone-900 dark:text-zinc-100 truncate tracking-tight" title={col.name}>
+                                        <CardTitle className="text-xs font-mono font-semibold text-foreground truncate tracking-tight" title={col.name}>
                                             {col.name}
                                         </CardTitle>
                                         <TooltipProvider>
                                             <Tooltip>
                                                 <TooltipTrigger asChild>
-                                                    <span className="text-[10px] font-mono text-stone-500 dark:text-zinc-400 bg-stone-200/60 dark:bg-white/5 px-1.5 py-0.5 rounded font-normal shrink-0 cursor-default">
+                                                    <span className="text-[10px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded font-normal shrink-0 cursor-default">
                                                         {col.inferred_type}
                                                     </span>
                                                 </TooltipTrigger>
-                                                <TooltipContent className="rounded-lg border border-stone-200 bg-white text-stone-900 dark:border-white/10 dark:bg-[#11131a] dark:text-zinc-100 shadow-lg text-xs">
+                                                <TooltipContent className="rounded-lg border border-border bg-card text-foreground text-xs">
                                                     <p className="font-sans">Inferred: <code className="font-mono font-semibold">{col.inferred_type}</code> ({col.dtype})</p>
                                                 </TooltipContent>
                                             </Tooltip>
@@ -559,37 +580,39 @@ export const DataHealthCheck = ({
                                     </div>
                                     <div className="shrink-0 flex items-center">
                                         {isActionActive ? (
-                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-sans font-medium text-emerald-700 dark:text-emerald-400">
-                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0" />
+                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-sans font-medium text-success">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-success/10 shrink-0" />
                                                 Active Fix
                                             </span>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-sans font-medium text-stone-500 dark:text-zinc-500">
-                                                <span className="w-1.5 h-1.5 rounded-full bg-stone-400 dark:bg-zinc-600 shrink-0" />
+                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-sans font-medium text-muted-foreground">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-secondary shrink-0" />
                                                 Raw
                                             </span>
                                         )}
                                     </div>
                                 </div>
 
-                                <CardDescription className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-sans text-xs font-medium">
-                                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                <CardDescription className="flex items-center gap-1.5 text-warning font-sans text-xs font-medium">
+                                    <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" />
                                     <span>
                                         {issue?.type === 'masked_nulls'
                                             ? `${issue.count} masked placeholder(s)`
-                                            : issue?.type === 'dirty_numeric'
-                                                ? `${issue.count} formatted string(s)`
-                                                : issue?.type === 'constant_column'
-                                                    ? `Zero variance / Constant`
-                                                    : issue?.type === 'text_whitespace'
-                                                        ? `${issue.count} untrimmed strings`
-                                                        : issue?.type === 'outliers'
-                                                            ? `${issue.count} outliers detected`
-                                                            : issue?.type === 'high_cardinality'
-                                                                ? `${issue.count} unique values`
-                                                                : issue?.type === 'class_imbalance'
-                                                                    ? `Top category dominates`
-                                                                    : `${col.missing_count} missing (${col.missing_percentage}%)`
+                                            : issue?.type === 'date_text'
+                                                ? `${issue.count} date format string(s)`
+                                                : issue?.type === 'dirty_numeric'
+                                                    ? `${issue.count} formatted string(s)`
+                                                    : issue?.type === 'constant_column'
+                                                        ? `Zero variance / Constant`
+                                                        : issue?.type === 'text_whitespace'
+                                                            ? `${issue.count} untrimmed strings`
+                                                            : issue?.type === 'outliers'
+                                                                ? `${issue.count} outliers detected`
+                                                                : issue?.type === 'high_cardinality'
+                                                                    ? `${issue.count} unique values`
+                                                                    : issue?.type === 'class_imbalance'
+                                                                        ? `Top category dominates`
+                                                                        : `${col.missing_count} missing (${col.missing_percentage}%)`
                                         }
                                     </span>
                                 </CardDescription>
@@ -600,11 +623,11 @@ export const DataHealthCheck = ({
                                     {/* Action Selector Header */}
                                     <div className="space-y-1.5">
                                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                                            <span className="text-[10px] font-sans font-semibold uppercase tracking-[0.06em] text-stone-500 dark:text-zinc-400">
+                                            <span className="text-[10px] font-sans font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                                                 Transform Action
                                             </span>
                                             {issue?.confidence_score !== undefined && (
-                                                <span className="text-[10px] font-mono text-stone-400 dark:text-zinc-500 shrink-0">
+                                                <span className="text-[10px] font-mono text-muted-foreground shrink-0">
                                                     {issue.confidence_score}% confidence
                                                 </span>
                                             )}
@@ -614,35 +637,35 @@ export const DataHealthCheck = ({
                                             value={currentAction}
                                             onValueChange={(val) => handleActionChange(col.name, val)}
                                         >
-                                            <SelectTrigger className="w-full bg-white hover:bg-stone-50/90 border-stone-200/90 hover:border-stone-300 text-stone-900 dark:bg-[#13151c] dark:hover:bg-[#181a23] dark:border-white/10 dark:hover:border-white/20 dark:text-zinc-100 rounded-lg text-xs h-9 font-medium shadow-2xs transition-all cursor-pointer">
+                                            <SelectTrigger className="w-full bg-card hover:bg-accent border-border hover:border-border text-foreground rounded-lg text-xs h-9 font-medium transition-all cursor-pointer">
                                                 <div className="flex items-center gap-2 truncate min-w-0 pr-1">
                                                     {getActionIcon(currentAction)}
                                                     <SelectValue placeholder="Select action…">
-                                                        <span className="truncate font-sans text-xs font-semibold text-stone-900 dark:text-zinc-100">
+                                                        <span className="truncate font-sans text-xs font-semibold text-foreground">
                                                             {getActionDisplayLabel(currentAction, issue)}
                                                         </span>
                                                     </SelectValue>
                                                 </div>
                                             </SelectTrigger>
-                                            <SelectContent className="w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-trigger-width)] max-h-[300px] rounded-xl border border-stone-200/90 bg-white text-stone-900 dark:border-white/10 dark:bg-[#111318] dark:text-zinc-100 shadow-xl p-1.5 custom-scrollbar overflow-x-hidden">
+                                            <SelectContent className="w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-trigger-width)] max-h-[300px] rounded-xl border border-border bg-card text-foreground p-1.5 custom-scrollbar overflow-x-hidden">
                                                 {/* ── 1. RECOMMENDED AUTO-SUGGESTION (ALWAYS AT THE VERY TOP) ── */}
                                                 {recommendedAction && (
                                                     <>
                                                         <SelectGroup>
-                                                            <SelectLabel className="flex items-center gap-1.5 text-[10px] font-sans font-semibold uppercase tracking-[0.06em] text-emerald-800 dark:text-emerald-400 px-2.5 pt-1.5 pb-1">
-                                                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                                            <SelectLabel className="flex items-center gap-1.5 text-[10px] font-sans font-semibold uppercase tracking-[0.06em] text-success px-2.5 pt-1.5 pb-1">
+                                                                <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
                                                                 Recommended Fix
                                                             </SelectLabel>
                                                             <SelectItem
                                                                 value={recommendedAction}
-                                                                className="is-recommended bg-emerald-50/90 hover:bg-emerald-100/90 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 border border-emerald-300/80 dark:border-emerald-700/40 my-0.5 font-medium text-emerald-950 dark:text-emerald-200"
+                                                                className="is-recommended bg-success/10 hover:bg-success/10 dark:bg-success/30 border border-success/40 my-0.5 font-medium text-success"
                                                             >
                                                                 <span className="flex items-center justify-between w-full gap-1.5 min-w-0">
-                                                                    <span className="flex items-center gap-2 text-emerald-950 dark:text-emerald-100 truncate min-w-0">
+                                                                    <span className="flex items-center gap-2 text-success truncate min-w-0">
                                                                         {getActionIcon(recommendedAction)}
                                                                         <span className="truncate font-medium">{getActionDisplayLabel(recommendedAction, issue)}</span>
                                                                     </span>
-                                                                    <span className="text-[9px] font-sans font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/50 px-1.5 py-0.5 rounded border border-emerald-300/60 dark:border-emerald-700/50 shrink-0">
+                                                                    <span className="text-[9px] font-sans font-semibold uppercase tracking-wider text-success bg-success/10 px-1.5 py-0.5 rounded border border-success/40 shrink-0">
                                                                         Rec
                                                                     </span>
                                                                 </span>
@@ -698,7 +721,7 @@ export const DataHealthCheck = ({
                                                         </SelectItem>
                                                     )}
                                                     {recommendedAction !== "drop_rows" && (
-                                                        <SelectItem value="drop_rows" className="text-rose-700 dark:text-rose-400">
+                                                        <SelectItem value="drop_rows" className="text-destructive">
                                                             <span className="flex items-center gap-2 truncate min-w-0">
                                                                 {getActionIcon("drop_rows")} <span className="truncate">Drop Missing Rows</span>
                                                             </span>
@@ -845,7 +868,7 @@ export const DataHealthCheck = ({
                                                         </SelectItem>
                                                     )}
                                                     {recommendedAction !== "drop_column" && (
-                                                        <SelectItem value="drop_column" className="text-rose-600 dark:text-rose-400">
+                                                        <SelectItem value="drop_column" className="text-destructive">
                                                             <span className="flex items-center gap-2 truncate min-w-0">
                                                                 {getActionIcon("drop_column")} <span className="truncate">Drop Column</span>
                                                             </span>
@@ -858,7 +881,7 @@ export const DataHealthCheck = ({
                                                 {/* ── 6. DEFAULT (RAW AS IS) ── */}
                                                 <SelectGroup>
                                                     <SelectLabel>No Action</SelectLabel>
-                                                    <SelectItem value="default" className="text-stone-600 dark:text-zinc-400">
+                                                    <SelectItem value="default" className="text-muted-foreground">
                                                         <span className="flex items-center gap-2 truncate min-w-0">
                                                             {getActionIcon("default")} <span className="truncate">Ignore (Leave raw as is)</span>
                                                         </span>
@@ -876,7 +899,7 @@ export const DataHealthCheck = ({
                                                                     <span className="flex items-center gap-2 truncate min-w-0">
                                                                         {getActionIcon(currentAction)} <span className="truncate">{getActionDisplayLabel(currentAction, issue)}</span>
                                                                     </span>
-                                                                    <span className="text-[10px] font-sans font-medium px-1.5 py-0.5 rounded bg-stone-200 text-stone-800 dark:bg-white/10 dark:text-zinc-300 shrink-0">
+                                                                    <span className="text-[10px] font-sans font-medium px-1.5 py-0.5 rounded bg-secondary text-foreground shrink-0">
                                                                         Active
                                                                     </span>
                                                                 </span>
@@ -890,11 +913,11 @@ export const DataHealthCheck = ({
 
                                     {/* Rationale explanation */}
                                     {issue?.rationale && (
-                                        <div className="text-[11px] text-stone-600 dark:text-zinc-400 leading-relaxed font-sans space-y-1">
+                                        <div className="text-[11px] text-muted-foreground leading-relaxed font-sans space-y-1">
                                             <p>{issue.rationale}</p>
                                             {issue?.impact_estimate && (
-                                                <p className="font-mono text-[10px] text-stone-500 dark:text-zinc-400">
-                                                    Estimated Impact: <span className="font-medium text-stone-700 dark:text-zinc-300">{issue.impact_estimate}</span>
+                                                <p className="font-mono text-[10px] text-muted-foreground">
+                                                    Estimated Impact: <span className="font-medium text-foreground">{issue.impact_estimate}</span>
                                                 </p>
                                             )}
                                         </div>
@@ -902,21 +925,21 @@ export const DataHealthCheck = ({
 
                                     {/* Before vs After Visual Diff */}
                                     {isActionActive && issue?.before_sample && issue?.after_sample && issue.before_sample.length > 0 && (
-                                        <div className="pt-2.5 border-t border-stone-100 dark:border-white/5 space-y-1.5">
-                                            <div className="flex items-center justify-between text-[10px] font-mono text-stone-600 dark:text-zinc-400 uppercase tracking-wider font-semibold">
+                                        <div className="pt-2.5 border-t border-border space-y-1.5">
+                                            <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground uppercase tracking-wider font-semibold">
                                                 <span>Sample Preview</span>
                                                 <span>Before → After</span>
                                             </div>
-                                            <div className="rounded-lg bg-stone-50/70 dark:bg-white/[0.02] border border-stone-200/60 dark:border-white/5 px-2.5 py-2 space-y-1.5 font-mono text-xs">
+                                            <div className="rounded-lg bg-muted border border-border px-2.5 py-2 space-y-1.5 font-mono text-xs">
                                                 {issue.before_sample.slice(0, 2).map((b, idx) => {
                                                     const afterVal = issue.after_sample?.[idx];
                                                     return (
                                                         <div key={`sample_${col.name}_${idx}_${String(b)}`} className="flex items-center justify-between gap-2">
-                                                            <span className="text-stone-500 dark:text-zinc-400 truncate max-w-[110px]" title={String(b)}>
+                                                            <span className="text-muted-foreground truncate max-w-[110px]" title={String(b)}>
                                                                 {b === null ? "null" : String(b)}
                                                             </span>
-                                                            <ArrowRight className="w-3 h-3 text-stone-400 dark:text-zinc-500 shrink-0" />
-                                                            <span className="text-emerald-700 dark:text-emerald-400 truncate max-w-[110px] font-semibold" title={String(afterVal)}>
+                                                            <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
+                                                            <span className="text-success truncate max-w-[110px] font-semibold" title={String(afterVal)}>
                                                                 {afterVal === null ? "null" : String(afterVal)}
                                                             </span>
                                                         </div>
@@ -935,28 +958,28 @@ export const DataHealthCheck = ({
             </div>
 
             {report.issues.length === 0 && (
-                <div className="bg-[#FAF8F5] border border-stone-300 dark:bg-[#0c0d12] dark:border-white/10 shadow-sm dark:shadow-premium rounded-2xl p-8 max-w-2xl mx-auto text-center mt-6">
-                    <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-500/15 rounded-full flex items-center justify-center mx-auto mb-5 border border-emerald-300 dark:border-emerald-500/30 shadow-2xs">
-                        <Check className="h-8 w-8 text-emerald-700 dark:text-emerald-400" />
+                <div className="bg-card border border-border rounded-lg p-8 max-w-2xl mx-auto text-center mt-6">
+                    <div className="w-16 h-16 bg-success dark:bg-success/15 rounded-full flex items-center justify-center mx-auto mb-5 border border-success/40">
+                        <Check className="h-8 w-8 text-success" />
                     </div>
-                    <h3 className="text-2xl font-sans font-bold text-stone-900 dark:text-foreground tracking-[-0.025em]">Data Quality: Excellent</h3>
-                    <p className="text-stone-600 dark:text-muted-foreground mt-2 max-w-md mx-auto text-sm leading-relaxed font-sans">
+                    <h3 className="text-2xl font-sans font-bold text-foreground tracking-[-0.025em]">Data Quality: Excellent</h3>
+                    <p className="text-muted-foreground mt-2 max-w-md mx-auto text-sm leading-relaxed font-sans">
                         We have successfully run our pre-analysis checks and found no critical issues, missing values, or problematic distributions. Your dataset is clean and ready for deep analysis.
                     </p>
-                    
+
                     <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4 text-left font-sans">
-                        <div className="bg-stone-100/80 border border-stone-200 dark:bg-white/[0.03] dark:border-white/10 rounded-xl p-4 flex items-start gap-3">
-                            <div className="bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-400 p-1.5 rounded-md mt-0.5 border border-emerald-300 dark:border-emerald-500/25"><Check className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /></div>
+                        <div className="bg-muted border border-border rounded-xl p-4 flex items-start gap-3">
+                            <div className="bg-success/10 text-success dark:bg-success/15 p-1.5 rounded-md mt-0.5 border border-success/40"><Check className="h-4 w-4 text-success" /></div>
                             <div>
-                                <h4 className="text-sm font-semibold text-stone-900 dark:text-foreground">Format Integrity</h4>
-                                <p className="text-xs text-stone-600 dark:text-muted-foreground mt-1">All columns contain valid types.</p>
+                                <h4 className="text-sm font-semibold text-foreground">Format Integrity</h4>
+                                <p className="text-xs text-muted-foreground mt-1">All columns contain valid types.</p>
                             </div>
                         </div>
-                        <div className="bg-stone-100/80 border border-stone-200 dark:bg-white/[0.03] dark:border-white/10 rounded-xl p-4 flex items-start gap-3">
-                            <div className="bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-400 p-1.5 rounded-md mt-0.5 border border-emerald-300 dark:border-emerald-500/25"><Check className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /></div>
+                        <div className="bg-muted border border-border rounded-xl p-4 flex items-start gap-3">
+                            <div className="bg-success/10 text-success dark:bg-success/15 p-1.5 rounded-md mt-0.5 border border-success/40"><Check className="h-4 w-4 text-success" /></div>
                             <div>
-                                <h4 className="text-sm font-semibold text-stone-900 dark:text-foreground">Data Completeness</h4>
-                                <p className="text-xs text-stone-600 dark:text-muted-foreground mt-1">No missing cells detected.</p>
+                                <h4 className="text-sm font-semibold text-foreground">Data Completeness</h4>
+                                <p className="text-xs text-muted-foreground mt-1">No missing cells detected.</p>
                             </div>
                         </div>
                     </div>
@@ -965,27 +988,27 @@ export const DataHealthCheck = ({
 
             {/* DATA PREVIEW TABLE */}
             {report.preview && report.preview.length > 0 && (
-                <div className="border border-stone-300 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12] shadow-sm dark:shadow-premium rounded-2xl overflow-hidden font-sans">
-                    <div className="bg-stone-100/80 px-5 py-3.5 border-b border-stone-200 dark:bg-white/[0.03] dark:border-white/10 flex items-center justify-between">
+                <div className="border border-border bg-card rounded-lg overflow-hidden font-sans">
+                    <div className="bg-muted px-5 py-3.5 border-b border-border flex items-center justify-between">
                         <h3 className="text-sm font-sans font-semibold text-foreground tracking-tight">Data Preview (First 5 Rows)</h3>
                         <span className="text-xs font-sans font-medium text-muted-foreground tabular-nums">{report.preview.length} sample rows</span>
                     </div>
                     <div className="overflow-x-auto custom-scrollbar">
                         <table className="w-full text-sm text-left border-collapse">
-                            <thead className="bg-stone-100/40 text-foreground font-semibold dark:bg-white/[0.02]">
+                            <thead className="bg-muted text-foreground font-semibold">
                                 <tr>
                                     {Object.keys(report.preview[0]).map((header) => (
-                                        <th key={header} className="px-4 py-3 border-b border-r border-stone-200 dark:border-white/10 whitespace-nowrap font-sans font-semibold text-xs uppercase tracking-wider text-muted-foreground last:border-r-0">
+                                        <th key={header} className="px-4 py-3 border-b border-r border-border whitespace-nowrap font-sans font-semibold text-xs uppercase tracking-wider text-muted-foreground last:border-r-0">
                                             {header}
                                         </th>
                                     ))}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-stone-200 bg-[#FAF8F5] dark:divide-white/5 dark:bg-[#0c0d12]">
+                            <tbody className="divide-y divide-border bg-card">
                                 {report.preview.map((row, rowPos) => (
-                                    <tr key={`row_pos_${rowPos}`} className="border-b border-stone-200 dark:border-white/5 last:border-0 hover:bg-stone-100/50 dark:hover:bg-white/[0.02] transition-colors">
+                                    <tr key={`row_pos_${rowPos}`} className="border-b border-border last:border-0 hover:bg-accent transition-colors">
                                         {Object.entries(row).map(([header, cell]) => (
-                                            <td key={`cell_${header}_${rowPos}`} className="px-4 py-2.5 border-r border-stone-200 dark:border-white/10 font-sans text-xs whitespace-nowrap max-w-[200px] truncate last:border-r-0 text-foreground/90 font-normal tabular-nums" title={String(cell)}>
+                                            <td key={`cell_${header}_${rowPos}`} className="px-4 py-2.5 border-r border-border font-sans text-xs whitespace-nowrap max-w-[200px] truncate last:border-r-0 text-foreground/90 font-normal tabular-nums" title={String(cell)}>
                                                 {cell === null ? <span className="text-muted-foreground italic font-sans">null</span> : String(cell)}
                                             </td>
                                         ))}
@@ -1005,9 +1028,9 @@ export const DataHealthCheck = ({
                         variant="outline"
                         size="lg"
                         onClick={onReviewLedgerClick}
-                        className="w-full sm:w-auto rounded-xl border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 font-semibold text-xs py-6 px-5 cursor-pointer"
+                        className="w-full sm:w-auto rounded-xl border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 font-semibold text-xs py-6 px-5 cursor-pointer"
                     >
-                        <AlertTriangle className="mr-2 h-4 w-4 text-amber-500" />
+                        <AlertTriangle className="mr-2 h-4 w-4 text-warning" />
                         Review {pendingLedgerCount} Pending Ledger Issue{pendingLedgerCount > 1 ? "s" : ""} Above
                     </Button>
                 )}
@@ -1015,7 +1038,7 @@ export const DataHealthCheck = ({
                     size="lg"
                     onClick={handleSubmit}
                     disabled={isProcessing}
-                    className="w-full sm:w-auto min-w-[220px] rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:scale-95 font-semibold text-sm py-6 bg-white hover:bg-zinc-200 text-black font-sans shadow-md cursor-pointer"
+                    className="w-full sm:w-auto min-w-[220px] rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:scale-95 font-semibold text-sm py-6 bg-card hover:bg-accent text-foreground font-sans cursor-pointer"
                 >
                     {isProcessing ? (
                         "Processing…"
@@ -1038,12 +1061,12 @@ const SparklineHistogram = ({ data }: { data: { count: number; label: string }[]
     const max = Math.max(...data.map(d => d.count)) || 1;
 
     return (
-        <div className="mt-2.5 pt-2.5 border-t border-stone-100 dark:border-white/5">
-            <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-zinc-400 mb-1.5 font-sans">
-                <span className="font-medium text-stone-700 dark:text-zinc-300">
+        <div className="mt-2.5 pt-2.5 border-t border-border">
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1.5 font-sans">
+                <span className="font-medium text-foreground">
                     Distribution
                 </span>
-                <span className="text-[10px] font-mono text-stone-500 dark:text-zinc-400">{data.length} bins</span>
+                <span className="text-[10px] font-mono text-muted-foreground">{data.length} bins</span>
             </div>
             <div className="flex items-end h-9 gap-[2px] w-full pt-0.5">
                 {data.map((d) => (
@@ -1051,12 +1074,12 @@ const SparklineHistogram = ({ data }: { data: { count: number; label: string }[]
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <div
-                                    className="flex-1 bg-stone-300 dark:bg-zinc-700 hover:bg-[#800000] dark:hover:bg-zinc-200 transition-colors rounded-t-[1px] cursor-pointer"
+                                    className="flex-1 bg-secondary hover:bg-primary/90 transition-colors rounded-t-[1px] cursor-pointer"
                                     style={{ height: `${Math.max(12, (d.count / max) * 100)}%` }}
                                 />
                             </TooltipTrigger>
-                            <TooltipContent className="rounded-lg border border-stone-200 bg-white text-stone-900 dark:border-white/10 dark:bg-[#11131a] dark:text-zinc-100 shadow-lg text-xs">
-                                <p className="font-sans">{d.label}: <strong className="font-mono text-stone-900 dark:text-white">{d.count}</strong></p>
+                            <TooltipContent className="rounded-lg border border-border bg-card text-foreground text-xs">
+                                <p className="font-sans">{d.label}: <strong className="font-mono text-foreground">{d.count}</strong></p>
                             </TooltipContent>
                         </Tooltip>
                     </TooltipProvider>

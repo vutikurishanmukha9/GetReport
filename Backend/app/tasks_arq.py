@@ -1,11 +1,5 @@
-"""
-Ultra-lean, async-native ARQ background task definitions for GetReport.
-Consumes ~25MB RAM under load (compared to 120MB+ for Celery).
-Can be executed:
-  1. Via ARQ Worker in production (`arq app.tasks_arq.WorkerSettings`) with Redis.
-  2. Directly in-memory via task_dispatcher on local dev (zero Redis requirement).
-"""
 import os
+import uuid
 import gc
 import json
 import logging
@@ -14,10 +8,12 @@ from io import BytesIO
 from typing import Dict, Any, Optional, List
 from pathlib import Path
 
+import polars as pl
+
 from app.core.config import settings
 from app.core.task_dispatcher import register_task
 from app.core.auth import validate_task_id
-from app.services.task_manager import title_task_manager, TaskStatus
+from app.services.task_manager import title_task_manager, TaskStatus, JobWriteConflict, JobCommitUncertain
 from app.services.storage import get_storage_provider
 from app.services.rag_service import rag_service
 
@@ -30,6 +26,7 @@ from app.services.data_processing import (
     ParseError,
     _to_snake_case,
 )
+from app.services.row_intelligence import _parse_numeric_text
 from app.services.issue_ledger import IssueLedger, detect_issues, apply_remediation_with_audit
 from app.services.transformation_dag import create_dag
 from app.services.analysis import analyze_dataset, build_empty_dataset_analysis, EmptyDatasetError
@@ -176,7 +173,8 @@ def build_rag_narrative(filename: str, analysis: dict, cleaning: dict, insights_
 
 @register_task("app.tasks.inspect_file")
 @register_task("inspect_file_task")
-async def inspect_file_task(ctx: Optional[dict], task_id: str, file_ref: str, filename: str):
+async def inspect_file_task(ctx: Optional[dict], task_id: str, file_ref: str, filename: str,
+                            snowflake_meta: Optional[dict] = None):
     """
     Phase 1: Ingest Data -> Inspect Quality -> Detect Issues -> Wait for User Confirmation.
     """
@@ -190,7 +188,7 @@ async def inspect_file_task(ctx: Optional[dict], task_id: str, file_ref: str, fi
 
         # 1. Load via Polars streaming engine
         try:
-            df = await asyncio.to_thread(load_dataframe, file_path)
+            df = await asyncio.to_thread(load_dataframe, file_path, preserve_values=True)
         except Exception as e:
             raise ParseError(f"Load failed: {e}")
 
@@ -227,15 +225,20 @@ async def inspect_file_task(ctx: Optional[dict], task_id: str, file_ref: str, fi
             "_file_ref": file_ref,
             "stage": "INSPECTION",
         }
+        if snowflake_meta is not None:
+            partial_result["snowflake_meta"] = snowflake_meta
         if existing_fk:
             partial_result["fk_integrity"] = existing_fk
 
-        title_task_manager.update_status(task_id, TaskStatus.WAITING_FOR_USER, partial_result)
+        title_task_manager.update_status(task_id, TaskStatus.WAITING_FOR_USER, partial_result, expected_version=existing_job.version)
         title_task_manager.update_progress(task_id, 40, f"Review {issue_count} detected issues")
 
         del df
         gc.collect()
 
+    except (JobWriteConflict, JobCommitUncertain):
+        logger.warning("Worker could not commit its snapshot for task %s", task_id)
+        raise
     except Exception as e:
         logger.error("Inspection failed for task %s: %s", task_id, e, exc_info=True)
         title_task_manager.fail_job(task_id, str(e))
@@ -295,9 +298,9 @@ async def resume_analysis_pipeline_task(
         if not os.path.exists(file_path):
             raise ValueError(f"Source file missing from disk: {file_ref}")
 
-        df = await asyncio.to_thread(load_dataframe, file_path)
+        df = await asyncio.to_thread(load_dataframe, file_path, preserve_values=True)
 
-        def _clean_and_compare_worker():
+        def _clean_and_compare_worker(df):
             effective_rules: Dict[str, Any] = dict(rules or {})
             remediation_audit: Dict[str, Any] = {}
             dag = create_dag(df, filename)
@@ -328,7 +331,7 @@ async def resume_analysis_pipeline_task(
             return cleaned_df, cleaning_report, transformation_dag, comp_report, remediation_audit
 
         cleaned_df, cleaning_report, transformation_dag, comparison_report, remediation_audit = await asyncio.to_thread(
-            _clean_and_compare_worker
+            _clean_and_compare_worker, df
         )
         del df
         gc.collect()
@@ -380,21 +383,36 @@ async def resume_analysis_pipeline_task(
             analysis_config = AnalysisConfig.default()
 
         def _analysis_worker():
+            # Keep source representations in the cleaned artifact. Analyze numeric
+            # text only when every remaining non-null value parses unambiguously.
+            measures = []
+            for name in cleaning_report.row_triage.get("numeric_text_columns", []):
+                if name in cleaned_df.columns and cleaned_df[name].dtype == pl.String:
+                    values = _parse_numeric_text(cleaned_df[name])
+                    if values.null_count() == cleaned_df[name].null_count():
+                        measures.append(values.alias(name))
+            analysis_df = cleaned_df.with_columns(measures) if measures else cleaned_df
             try:
-                analysis_res = analyze_dataset(cleaned_df, top_cats, analysis_config)
+                analysis_res = analyze_dataset(analysis_df, top_cats, analysis_config)
             except EmptyDatasetError:
                 logger.info("Task %s: Empty dataset detected during analysis; building empty-dataset analysis profile.", task_id)
                 analysis_res = build_empty_dataset_analysis(cleaned_df)
             ds_info = get_dataset_info(cleaned_df)
-            iss_ledger = detect_issues(cleaned_df)
+            iss_ledger = detect_issues(
+                cleaned_df,
+                smart_schema=analysis_res.get("smart_schema") if isinstance(analysis_res, dict) else None,
+                outliers=analysis_res.get("outliers") if isinstance(analysis_res, dict) else None,
+            )
             sch_profile = build_schema_profile(cleaned_df)
-            prev_job = title_task_manager.find_previous_completed_job(task_id, filename)
+            prev_job = title_task_manager.find_previous_completed_job(
+                task_id, filename, owner_id=getattr(job, "owner_id", None)
+            )
             hist_comp = build_historical_comparison(
                 prev_job.id if prev_job else None,
                 prev_job.result if prev_job else None,
                 sch_profile,
             )
-            return analysis_res, ds_info, iss_ledger, sch_profile, hist_comp
+            return analysis_res, ds_info, iss_ledger, sch_profile, hist_comp, analysis_df
 
         (
             analysis_result,
@@ -402,8 +420,11 @@ async def resume_analysis_pipeline_task(
             issue_ledger,
             schema_profile,
             historical_comparison,
+            analysis_df,
         ) = await asyncio.to_thread(_analysis_worker)
 
+        if "snowflake_meta" in job.result:
+            analysis_result["snowflake_meta"] = job.result["snowflake_meta"]
         config_snapshot = analysis_config.snapshot()
 
         # Propagate rejected issue decisions so residual scans preserve explicit rejections
@@ -429,7 +450,7 @@ async def resume_analysis_pipeline_task(
 
         async def _run_charts():
             try:
-                charts, _ = await asyncio.to_thread(generate_charts, cleaned_df)
+                charts, _ = await asyncio.to_thread(generate_charts, analysis_df)
                 return charts
             except Exception as c_err:
                 logger.error("Charts generation error: %s", c_err, exc_info=True)
@@ -467,10 +488,14 @@ async def resume_analysis_pipeline_task(
                 filename,
             )
             pdf_raw = pdf_buf.getvalue()
+            import re as _re
+            safe_fn = _re.sub(r"[^a-zA-Z0-9_.-]", "_", os.path.basename(str(filename or "report"))) or "report"
             out_dir = os.path.join(os.getcwd(), "outputs")
             os.makedirs(out_dir, exist_ok=True)
-            out_name = f"{task_id}_{filename}.pdf"
+            out_name = f"{task_id}_{uuid.uuid4().hex}_{safe_fn}.pdf"
             out_path = os.path.join(out_dir, out_name)
+            if not Path(out_path).resolve().is_relative_to(Path(out_dir).resolve()):
+                raise ValueError(f"Unsafe PDF output path rejected: {out_name}")
             with open(out_path, "wb") as f_out:
                 f_out.write(pdf_raw)
             report_file_ref = None
@@ -517,6 +542,10 @@ async def resume_analysis_pipeline_task(
         existing_fk = job.result.get("fk_integrity") if isinstance(job.result, dict) else None
         if existing_fk:
             final_result["fk_integrity"] = existing_fk
+        # Mark job complete
+        title_task_manager.complete_job(task_id, final_result, report_path=pdf_path, source_job=job)
+        logger.info("Successfully completed analysis pipeline for task %s (PDF: %s)", task_id, pdf_path)
+
         try:
             raw_insights_text = ""
             if isinstance(insights_res, dict):
@@ -533,10 +562,6 @@ async def resume_analysis_pipeline_task(
         except Exception as rag_err:
             logger.warning("Could not initiate RAG narrative generation: %s", rag_err)
 
-        # Mark job complete
-        title_task_manager.complete_job(task_id, final_result, report_path=pdf_path)
-        logger.info("Successfully completed analysis pipeline for task %s (PDF: %s)", task_id, pdf_path)
-
         # Pre-compute BI studio schema & default ECharts option in background so BI Studio is instantaneous
         try:
             from app.services.superset_engine import superset_engine
@@ -550,13 +575,12 @@ async def resume_analysis_pipeline_task(
         except Exception:
             pass
 
-        try:
-            del cleaned_df
-        except (NameError, UnboundLocalError):
-            pass
         gc.collect()
         return final_result
 
+    except (JobWriteConflict, JobCommitUncertain):
+        logger.warning("Worker could not commit its snapshot for task %s", task_id)
+        raise
     except Exception as e:
         logger.error("Analysis pipeline failed for task %s: %s", task_id, e, exc_info=True)
         title_task_manager.fail_job(task_id, f"Analysis pipeline failed: {str(e)}")
@@ -585,8 +609,12 @@ async def generate_pdf_task(ctx: Optional[dict], task_id: str):
         os.makedirs(output_dir, exist_ok=True)
 
         filename = result.get("filename", "unknown")
-        pdf_name = f"{task_id}_{filename}.pdf"
+        import re as _re
+        safe_fn = _re.sub(r"[^a-zA-Z0-9_.-]", "_", os.path.basename(str(filename or "report"))) or "report"
+        pdf_name = f"{task_id}_{uuid.uuid4().hex}_{safe_fn}.pdf"
         pdf_path = os.path.join(output_dir, pdf_name)
+        if not Path(pdf_path).resolve().is_relative_to(Path(output_dir).resolve()):
+            raise ValueError(f"Unsafe PDF output path rejected: {pdf_name}")
 
         analysis_data = result.get("analysis", {}).copy()
         insights_data = result.get("insights", {})
@@ -619,9 +647,12 @@ async def generate_pdf_task(ctx: Optional[dict], task_id: str):
         report_file_ref = await asyncio.to_thread(_render)
         if report_file_ref and isinstance(job.result, dict):
             job.result["report_file_ref"] = report_file_ref
-        title_task_manager.complete_job(task_id, job.result, report_path=pdf_path)
+        title_task_manager.complete_job(task_id, job.result, report_path=pdf_path, source_job=job)
         logger.info("generate_pdf_task successfully finished for %s at %s", task_id, pdf_path)
 
+    except (JobWriteConflict, JobCommitUncertain):
+        logger.warning("Worker could not commit its snapshot for task %s", task_id)
+        raise
     except Exception as e:
         logger.error("PDF Gen Task Failed for task %s: %s", task_id, e, exc_info=True)
         title_task_manager.set_report_status(task_id, "failed")
@@ -639,11 +670,11 @@ async def rag_ingest_task(ctx: Optional[dict], task_id: str, text: str):
     """
     logger.info("Starting rag_ingest_task for task_id=%s (text length: %d chars)", task_id, len(text))
     try:
+        job = await title_task_manager.get_job_async(task_id)
         ingest_res = await asyncio.to_thread(rag_service.ingest_report_blocking, task_id, text)
         vector_file_ref = ingest_res.get("vector_file_ref") if isinstance(ingest_res, dict) else None
 
         # Wire TableSemanticChunker for structured profiling entity chunks
-        job = await title_task_manager.get_job_async(task_id)
         if job and job.result:
             try:
                 from app.core.rag_utils import TableSemanticChunker
@@ -665,36 +696,22 @@ async def rag_ingest_task(ctx: Optional[dict], task_id: str, text: str):
             except Exception as chunk_err:
                 logger.warning("Could not index semantic profile chunks: %s", chunk_err)
 
-        # Build and persist Dataset Knowledge Graph (local cache + shared StorageProvider)
         def _graph_worker():
-            job = title_task_manager.get_job(task_id)
-            if job and job.result:
+            if job and job.result and not job.result.get("graph_file_ref"):
                 from app.services.dataset_graph_builder import build_dataset_graph
                 from app.services.report_normalizer import extract_ledger_issues
-                base_dir = Path(__file__).resolve().parent.parent
-                cache_dir = os.path.join(base_dir, "temp_cache")
-                os.makedirs(cache_dir, exist_ok=True)
-                graph_path = os.path.join(cache_dir, f"{task_id}_graph.json")
-                ledger_issues = extract_ledger_issues(job.result)
-                graph_store = build_dataset_graph(task_id, job.result, ledger_issues)
-                graph_store.save_to_file(graph_path)
-                logger.info("Dataset Knowledge Graph constructed and saved to disk: %s", graph_path)
-                try:
-                    with open(graph_path, "rb") as gf:
-                        return storage.save_upload(gf, f"{task_id}_graph.json")
-                except Exception as st_err:
-                    logger.debug("Could not mirror knowledge graph to StorageProvider: %s", st_err)
+                graph = build_dataset_graph(task_id, job.result, extract_ledger_issues(job.result))
+                return storage.save_upload(BytesIO(graph.to_json().encode("utf-8")), f"{task_id}_graph.json")
             return None
 
         graph_file_ref = await asyncio.to_thread(_graph_worker)
-        if graph_file_ref or vector_file_ref:
-            latest_job = await title_task_manager.get_job_async(task_id)
-            if latest_job and isinstance(latest_job.result, dict):
-                if graph_file_ref:
-                    latest_job.result["graph_file_ref"] = graph_file_ref
-                if vector_file_ref:
-                    latest_job.result["vector_file_ref"] = vector_file_ref
-                await title_task_manager.update_result_async(task_id, latest_job.result)
+        if job and isinstance(job.result, dict) and (graph_file_ref or vector_file_ref):
+            updated = dict(job.result)
+            if graph_file_ref:
+                updated["graph_file_ref"] = graph_file_ref
+            if vector_file_ref:
+                updated["vector_file_ref"] = vector_file_ref
+            await title_task_manager.update_result_async(task_id, updated, expected_version=job.version)
 
     except Exception as e:
         logger.error("RAG Ingestion Task failed for task %s: %s", task_id, e, exc_info=True)
@@ -724,22 +741,43 @@ async def import_snowflake_task(
 
     from app.services.snowflake.vault import get_snowflake_vault
     from app.services.snowflake.driver import get_snowflake_driver
-    from app.services.snowflake.executor import execute_and_stream_snowflake
+    from app.services.snowflake.executor import QueryCancelledException, execute_and_stream_snowflake
     from app.services.snowflake.profiler import profile_parquet_out_of_core
+    from app.services.snowflake.query_guard import uses_table_sampling
+    from app.services.snowflake.error_mapper import sanitize_snowflake_error
+    from app.services.snowflake import state
 
-    vault = get_snowflake_vault()
-    creds = vault.retrieve_session(user_id, session_id, refresh_ttl=False)
-
-    if not creds:
-        err_msg = "ERR_SNOWFLAKE_SESSION_EXPIRED: Connection session expired before extraction started. Please reconnect."
-        logger.error(err_msg)
-        title_task_manager.fail_job(task_id, err_msg)
+    imported = await asyncio.to_thread(state.get_import, task_id)
+    job = await title_task_manager.get_job_status_async(task_id)
+    if not job or (imported and imported["phase"] in {"completed", "cancelled", "failed"}):
+        return
+    if job["status"] == TaskStatus.WAITING_FOR_USER:
+        await asyncio.to_thread(state.set_import_phase, task_id, "completed")
         return
 
+    def _cancel_requested() -> bool:
+        current = state.get_import(task_id)
+        return bool(current and current["cancel_requested"])
+
+    def _record_phase(phase, query_id):
+        state.set_import_phase(task_id, phase, query_id)
+        if phase == "downloading":
+            title_task_manager.update_progress(task_id, 25, "Downloading Snowflake results...")
+
+    vault = get_snowflake_vault()
+
     try:
+        if imported and imported["cancel_requested"] and not imported["query_id"]:
+            raise QueryCancelledException("Snowflake import cancelled before submission.")
+        creds = await asyncio.to_thread(vault.retrieve_session, user_id, session_id, False)
+        if not creds:
+            await asyncio.to_thread(state.set_import_phase, task_id, "failed")
+            await title_task_manager.fail_job_async(
+                task_id, "Snowflake session expired before extraction started. Reconnect and retry."
+            )
+            return
         title_task_manager.update_progress(task_id, 15, "Executing Snowflake query and streaming batches...")
         driver = get_snowflake_driver(use_mock=bool(creds.get("use_mock")))
-        redis_client = vault._get_redis_client()
 
         extract_summary = await asyncio.to_thread(
             execute_and_stream_snowflake,
@@ -748,10 +786,15 @@ async def import_snowflake_task(
             query=query,
             output_path=output_path,
             task_id=task_id,
-            byte_limit=byte_limit,
-            redis_client=redis_client,
+            byte_limit=min(byte_limit, settings.SNOWFLAKE_MAX_EXTRACT_MB * 1024 * 1024),
+            vault=vault,
+            resume_query_id=imported["query_id"] if imported else None,
+            on_phase=_record_phase if imported else None,
+            cancel_requested=_cancel_requested if imported else None,
         )
 
+        if imported and not await asyncio.to_thread(state.set_import_phase, task_id, "finalizing"):
+            raise QueryCancelledException("Snowflake result download cancelled.")
         title_task_manager.update_progress(task_id, 35, "Extract complete. Running out-of-core DuckDB profiling...")
         profile = await asyncio.to_thread(profile_parquet_out_of_core, output_path)
 
@@ -771,23 +814,31 @@ async def import_snowflake_task(
         file_ref = await asyncio.to_thread(_persist_snowflake_parquet)
 
         # Transition into inspection pipeline for data health scoring & review gate
-        await inspect_file_task(ctx, task_id, file_ref, filename)
+        await inspect_file_task(ctx, task_id, file_ref, filename, snowflake_meta={
+            "query_id": extract_summary.get("query_id"),
+            "total_rows": extract_summary.get("total_rows"),
+            "total_bytes": extract_summary.get("total_bytes"),
+            "truncated": extract_summary.get("truncated", False),
+            "sampled": uses_table_sampling(query),
+            "profile": profile,
+        })
+        inspected = await title_task_manager.get_job_status_async(task_id)
+        await asyncio.to_thread(
+            state.set_import_phase, task_id,
+            "completed" if inspected and inspected["status"] == TaskStatus.WAITING_FOR_USER else "failed",
+        )
 
-        # Append Snowflake extraction metadata to job result
-        job = await title_task_manager.get_job_async(task_id)
-        if job and job.result:
-            job.result["snowflake_meta"] = {
-                "query_id": extract_summary.get("query_id"),
-                "total_rows": extract_summary.get("total_rows"),
-                "total_bytes": extract_summary.get("total_bytes"),
-                "truncated": extract_summary.get("truncated", False),
-                "profile": profile,
-            }
-            await title_task_manager.update_status_async(task_id, job.status, job.result)
-
+    except (JobWriteConflict, JobCommitUncertain):
+        logger.warning("Worker could not commit its snapshot for task %s", task_id)
+        raise
+    except QueryCancelledException:
+        await asyncio.to_thread(state.set_import_phase, task_id, "cancelled")
+        await title_task_manager.fail_job_async(task_id, "Snowflake import cancelled.")
     except Exception as e:
-        logger.error("Snowflake ingestion failed for task %s: %s", task_id, e, exc_info=True)
-        title_task_manager.fail_job(task_id, f"Snowflake Ingestion Error: {e}")
+        logger.error("Snowflake ingestion failed for task %s (%s).", task_id, type(e).__name__)
+        await asyncio.to_thread(state.set_import_phase, task_id, "failed")
+        await title_task_manager.fail_job_async(task_id, sanitize_snowflake_error(e))
+    finally:
         if os.path.exists(output_path):
             try:
                 os.remove(output_path)

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -30,12 +30,14 @@ import {
   Search,
   Upload,
   AlertTriangle,
-  HardDrive,
 } from "lucide-react";
 import { api } from "@/services/api";
 import type {
   SnowflakeConnectParams,
   SnowflakeDatabase,
+  SnowflakeConnectResponse,
+  SnowflakeProfile,
+  SnowflakeSelection,
   SnowflakeSchema,
   SnowflakeObject,
   SnowflakePreviewResponse,
@@ -44,12 +46,16 @@ import type {
 interface SnowflakeConnectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onImportStarted: (taskId: string, datasetName: string) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+  onImportStarted: (taskId: string, sessionId: string) => void;
 }
+
+const defaultScope = { columns: null as string[] | null, dateColumn: "", start: "", end: "" };
 
 export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   onImportStarted,
 }) => {
   const { toast } = useToast();
@@ -81,6 +87,10 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
   // Connection session state
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [connection, setConnection] = useState<SnowflakeConnectResponse | null>(null);
+  const [profiles, setProfiles] = useState<SnowflakeProfile[] | null>(null);
+  const [profileName, setProfileName] = useState("");
+  const [profileMessage, setProfileMessage] = useState("");
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
   // Explorer state
@@ -105,7 +115,11 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
   const [customSql, setCustomSql] = useState("");
   const [useSampling, setUseSampling] = useState(false);
   const [datasetLabel, setDatasetLabel] = useState("");
-  const [previewData, setPreviewData] = useState<SnowflakePreviewResponse | null>(null);
+  const [preview, setPreview] = useState<{ key: string; result: SnowflakePreviewResponse } | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [metadataError, setMetadataError] = useState("");
+  const [columnInfo, setColumnInfo] = useState<{ key: string; columns: string[]; error?: string } | null>(null);
+  const [queryScope, setQueryScope] = useState({ key: "", ...defaultScope });
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
 
@@ -129,45 +143,82 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
     return null;
   }, [queryMode, customSql]);
 
-  // Compute active query based on builder or custom SQL
-  const activeQuery = useMemo(() => {
-    if (queryMode === "sql") {
-      return customSql.trim();
-    }
-    if (!selectedTable) return "";
-    const qualifiedTable = selectedDb && selectedSchema
-      ? `"${selectedDb}"."${selectedSchema}"."${selectedTable}"`
-      : `"${selectedTable}"`;
+  const selection = useMemo(() => selectedObjectMeta ? {
+    database: selectedObjectMeta.database,
+    schema: selectedObjectMeta.schema,
+    table: selectedObjectMeta.name,
+  } : null, [selectedObjectMeta]);
+  const selectionKey = JSON.stringify([sessionId, selection]);
+  const scope = queryScope.key === selectionKey ? queryScope : defaultScope;
+  const updateScope = (fields: Partial<typeof defaultScope>) => {
+    setQueryScope({ ...scope, ...fields, key: selectionKey });
+  };
+  const columnOptions = columnInfo?.key === selectionKey ? columnInfo.columns : [];
+  const selectedColumns = new Set(scope.columns ?? columnOptions);
+  const queryInput: SnowflakeSelection | string | null = queryMode === "sql" ? customSql.trim() : selection && scope.columns?.length !== 0 ? {
+    ...selection,
+    columns: scope.columns ?? undefined,
+    date_column: scope.dateColumn || undefined,
+    start_date: scope.start || undefined,
+    end_date: scope.end || undefined,
+    sampled: useSampling,
+  } : null;
+  const previewKey = JSON.stringify([sessionId, queryInput]);
+  const previewData = preview?.key === previewKey ? preview.result : null;
+  const canPreview = Boolean(queryInput && connection?.warehouse && !sqlValidationError);
 
-    if (useSampling) {
-      return `SELECT * FROM ${qualifiedTable} SAMPLE BERNOULLI (10)`;
-    }
-    return `SELECT * FROM ${qualifiedTable}`;
-  }, [queryMode, customSql, selectedTable, selectedDb, selectedSchema, useSampling]);
+  useEffect(() => {
+    if (!isOpen) return;
+    let ignore = false;
+    api.listSnowflakeProfiles().then(({ profiles }) => {
+      if (!ignore) setProfiles(profiles);
+    }).catch(() => {
+      if (!ignore) setProfiles(null);
+    });
+    return () => { ignore = true; };
+  }, [isOpen]);
 
-  // Sample row calculations and memory footprint estimation
-  const sampleMetrics = useMemo(() => {
-    if (!selectedObjectMeta || !selectedObjectMeta.row_count) {
-      return null;
-    }
-    const totalRows = selectedObjectMeta.row_count;
-    const totalBytes = selectedObjectMeta.bytes || 0;
-    const avgRowBytes = totalRows > 0 && totalBytes > 0 ? Math.max(16, Math.round(totalBytes / totalRows)) : 64;
-    const effectiveRows = useSampling ? Math.round(totalRows * 0.10) : totalRows;
-    const estimatedParquetBytes = Math.round(effectiveRows * avgRowBytes * 0.35); // Approx 3x compression
-    const estimatedMb = (estimatedParquetBytes / (1024 * 1024)).toFixed(1);
-    const ceilingMb = 150;
-    const isSafe = parseFloat(estimatedMb) <= ceilingMb;
+  useEffect(() => {
+    if (!isOpen || !sessionId || !selection || !connection?.warehouse) return;
+    let ignore = false;
+    api.describeSnowflakeTable(sessionId, selection).then(({ columns }) => {
+      if (!ignore) setColumnInfo({ key: selectionKey, columns });
+    }).catch((error: unknown) => {
+      if (!ignore) setColumnInfo({
+        key: selectionKey, columns: [], error: error instanceof Error ? error.message : "Could not load columns.",
+      });
+    });
+    return () => { ignore = true; };
+  }, [isOpen, sessionId, selection, selectionKey, connection?.warehouse]);
 
-    return {
-      totalRows,
-      totalBytes,
-      avgRowBytes,
-      effectiveRows,
-      estimatedMb,
-      isSafe,
-    };
-  }, [selectedObjectMeta, useSampling]);
+  const loadProfile = (name: string) => {
+    const profile = profiles?.find((item) => item.name === name);
+    if (!profile) return;
+    setProfileName(profile.name);
+    setAccount(profile.account);
+    setWarehouse(profile.warehouse ?? "");
+    setDatabase(profile.database ?? "");
+    setSchema(profile.schema ?? "");
+    setRole(profile.role ?? "");
+    setUseMock(false);
+    setAuthType("key_pair");
+  };
+
+  const saveProfile = async () => {
+    if (!account.trim() || !profileName.trim()) {
+      setProfileMessage("Enter a profile name and Snowflake account first.");
+      return;
+    }
+    try {
+      const saved = await api.saveSnowflakeProfile({
+        name: profileName.trim(), account, warehouse, database, schema, role,
+      });
+      setProfiles((items) => [...(items ?? []).filter((item) => item.name !== saved.name), saved]);
+      setProfileMessage("Connection profile saved.");
+    } catch (error) {
+      setProfileMessage(error instanceof Error ? error.message : "Unable to save connection profile.");
+    }
+  };
 
   // Handle PEM file loading from input or dropzone
   const processPemFile = (file: File) => {
@@ -227,6 +278,18 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
       const res = await api.connectSnowflake(params);
       setSessionId(res.session_id);
+      setConnection(res);
+      setPreview(null);
+      setPreviewError("");
+      setMetadataError("");
+      setSelectedObjectMeta(null);
+      setSelectedTable("");
+      setPrivateKeyPem("");
+      setPrivateKeyPassphrase("");
+      setPrivateKeyFileName("");
+      setPassword("");
+      schemasCacheRef.current = {};
+      objectsCacheRef.current = {};
       setStep("explorer");
       toast({
         title: "Connected to Snowflake",
@@ -250,6 +313,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
   // Load databases
   const loadDatabases = async (sId: string) => {
+    setMetadataError("");
     setIsLoadingMetadata(true);
     try {
       const res = await api.listSnowflakeDatabases(sId);
@@ -261,7 +325,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
         await loadSchemas(sId, firstDb);
       }
     } catch (err) {
-      console.error("Failed to load databases:", err);
+      setMetadataError(err instanceof Error ? err.message : "Failed to load databases.");
     } finally {
       setIsLoadingMetadata(false);
     }
@@ -269,6 +333,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
   // Load schemas for a specific database
   const loadSchemas = async (sId: string, dbName: string) => {
+    setMetadataError("");
     const cachedSchemas = schemasCacheRef.current[dbName];
     if (cachedSchemas) {
       setSchemas(cachedSchemas);
@@ -298,7 +363,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
         setSelectedObjectMeta(null);
       }
     } catch (err) {
-      console.error("Failed to load schemas:", err);
+      setMetadataError(err instanceof Error ? err.message : "Failed to load schemas.");
     } finally {
       setIsLoadingMetadata(false);
     }
@@ -306,6 +371,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
   // Load objects (tables/views) for a specific schema
   const loadObjects = async (sId: string, dbName: string, scName: string) => {
+    setMetadataError("");
     const cacheKey = `${dbName}.${scName}`;
     const cachedObjects = objectsCacheRef.current[cacheKey];
     if (cachedObjects) {
@@ -333,7 +399,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
         setSelectedObjectMeta(null);
       }
     } catch (err) {
-      console.error("Failed to load objects:", err);
+      setMetadataError(err instanceof Error ? err.message : "Failed to load objects.");
     } finally {
       setIsLoadingMetadata(false);
     }
@@ -385,17 +451,20 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
   // Preview Query
   const handlePreview = async () => {
-    if (!sessionId || !activeQuery || sqlValidationError) return;
+    if (!sessionId || !queryInput || !canPreview) return;
+    setPreview(null);
+    setPreviewError("");
     setIsPreviewing(true);
     try {
-      const res = await api.previewSnowflakeQuery(sessionId, activeQuery, 25);
-      setPreviewData(res);
+      const res = await api.previewSnowflakeQuery(sessionId, queryInput, 25);
+      setPreview({ key: previewKey, result: res });
       toast({
         title: "Data Preview Loaded",
-        description: `Retrieved ${res.total_preview_rows} sample records.`,
+        description: `Retrieved ${res.total_rows_returned} sample records.`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Preview query failed.";
+      setPreviewError(msg);
       toast({
         title: "Preview Failed",
         description: msg,
@@ -408,18 +477,18 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
   // Import query into GetReport pipeline
   const handleImport = async () => {
-    if (!sessionId || !activeQuery || sqlValidationError) return;
+    if (!sessionId || !queryInput || !previewData?.read_access) return;
     setIsImporting(true);
     try {
       const label = datasetLabel.trim() || selectedTable.toLowerCase() || "snowflake_data";
-      const res = await api.importSnowflakeQuery(sessionId, activeQuery, label);
+      const res = await api.importSnowflakeQuery(sessionId, queryInput, label);
 
       toast({
         title: "Extraction Started",
         description: "Streaming Snowflake records into the audit pipeline...",
       });
 
-      onImportStarted(res.task_id, label);
+      onImportStarted(res.task_id, sessionId);
       onClose();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Import query failed.";
@@ -448,7 +517,8 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
     setPassword("");
     setPrivateKeyFileName("");
     setStep("auth");
-    setPreviewData(null);
+    setPreview(null);
+    setConnection(null);
     setSelectedObjectMeta(null);
     toast({
       title: "Disconnected",
@@ -475,31 +545,32 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
-          "w-[calc(100vw-1.5rem)] sm:w-full max-h-[92dvh] overflow-y-auto bg-[#FAF8F5] border border-stone-300 text-stone-900 dark:bg-[#08090e] dark:border-white/10 dark:text-white shadow-2xl rounded-2xl transition-colors duration-150 p-4 sm:p-6 md:p-7",
+          "w-[calc(100vw-1.5rem)] sm:w-full max-h-[92dvh] overflow-y-auto bg-card border border-border text-foreground rounded-lg transition-colors duration-150 p-4 sm:p-6 md:p-7",
           step === "auth" ? "max-w-2xl" : "max-w-5xl"
         )}
       >
-        <DialogHeader className="space-y-2 border-b border-stone-200 dark:border-white/10 pb-4 pr-7 sm:pr-0">
+        <DialogHeader className="space-y-2 border-b border-border pb-4 pr-7 sm:pr-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3 min-w-0">
-              <div className="p-2 sm:p-2.5 rounded-xl bg-stone-100 border border-stone-200 text-stone-700 dark:bg-white/[0.05] dark:border-white/10 dark:text-zinc-300 shrink-0">
+              <div className="p-2 sm:p-2.5 rounded-xl bg-muted border border-border text-foreground shrink-0">
                 <Database className="h-5 w-5 sm:h-6 sm:w-6" />
               </div>
               <div className="min-w-0">
-                <DialogTitle className="text-base sm:text-xl font-display font-bold text-stone-900 dark:text-white flex flex-wrap items-center gap-2">
+                <DialogTitle className="text-base sm:text-xl font-display font-bold text-foreground flex flex-wrap items-center gap-2">
                   <span className="truncate">Snowflake Data Warehouse</span>
-                  <span className="px-1.5 py-0.5 text-[9px] font-mono font-semibold uppercase tracking-widest text-stone-600 bg-stone-200 border border-stone-300 dark:text-zinc-400 dark:bg-white/[0.06] dark:border-white/10 rounded leading-none shrink-0">
+                  <span className="px-1.5 py-0.5 text-[9px] font-mono font-semibold uppercase tracking-widest text-muted-foreground bg-secondary border border-border rounded leading-none shrink-0">
                     Beta
                   </span>
                   {sessionId && (
-                    <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] font-mono font-medium shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5" />
+                    <Badge variant="outline" className="border-success/40 bg-success/10 text-success text-[10px] font-mono font-medium shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-success/10 mr-1.5" />
                       Encrypted Active
                     </Badge>
                   )}
                 </DialogTitle>
-                <DialogDescription className="text-[11px] sm:text-xs text-stone-600 dark:text-zinc-400 leading-relaxed mt-0.5">
+                <DialogDescription className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed mt-0.5">
                   Direct warehouse ingestion with out-of-core profiling and automated data hygiene audit
                 </DialogDescription>
               </div>
@@ -510,7 +581,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                 <button
                   type="button"
                   onClick={handleUseDemo}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-stone-800 bg-stone-200 hover:bg-stone-300 border border-stone-300 dark:text-zinc-300 dark:bg-white/[0.05] dark:hover:bg-white/10 dark:border-white/10 transition-colors cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-foreground bg-secondary hover:bg-accent border border-border transition-colors cursor-pointer"
                   title="Auto-fill simulated sandbox credentials"
                 >
                   Auto-fill Demo
@@ -521,7 +592,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   variant="outline"
                   size="sm"
                   onClick={handleDisconnect}
-                  className="border-stone-300 bg-stone-100 text-stone-700 hover:text-rose-600 hover:bg-rose-100 hover:border-rose-300 dark:border-white/10 dark:bg-white/5 dark:text-zinc-300 dark:hover:text-rose-400 dark:hover:bg-rose-500/10 dark:hover:border-rose-500/20 text-xs"
+                  className="border-border bg-muted text-foreground hover:text-destructive hover:bg-destructive/10 hover:border-destructive/40 dark:hover:bg-destructive/10 text-xs"
                 >
                   <LogOut className="h-3.5 w-3.5 mr-1.5" />
                   Disconnect
@@ -533,30 +604,65 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
         {/* STEP 1: AUTHENTICATION FORM */}
         {step === "auth" && (
-          <form onSubmit={handleConnect} className="space-y-4 pt-3">
+          <form method="post" onSubmit={handleConnect} className="space-y-4 pt-3">
             {/* Security Notice Card */}
-            <div className="p-3 rounded-xl bg-stone-100 border border-stone-200 text-stone-700 dark:bg-[#121215] dark:border-white/10 dark:text-zinc-300 text-xs flex items-start gap-2.5 sm:gap-3">
-              <div className="p-1.5 rounded-lg bg-stone-200 border border-stone-300 text-stone-700 dark:bg-white/[0.05] dark:border-white/10 dark:text-zinc-300 shrink-0 mt-0.5">
+            <div className="p-3 rounded-xl bg-muted border border-border text-foreground text-xs flex items-start gap-2.5 sm:gap-3">
+              <div className="p-1.5 rounded-lg bg-secondary border border-border text-foreground shrink-0 mt-0.5">
                 <ShieldCheck className="h-4 w-4" />
               </div>
               <div className="space-y-0.5 text-xs min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <span className="font-semibold text-stone-900 dark:text-white">Dedicated Read-Only Enforcement</span>
-                  <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
+                  <span className="font-semibold text-foreground">Dedicated Read-Only Enforcement</span>
+                  <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-success/10 text-success border border-success/40 dark:bg-success/15">
                     Safe Audit
                   </span>
                 </div>
-                <p className="text-[11px] text-stone-600 dark:text-zinc-400 leading-relaxed">
-                  Connect using a Snowflake role with <code className="font-mono bg-stone-200 px-1 py-0.5 rounded text-stone-800 dark:bg-black/50 dark:text-zinc-300 text-[10px]">GRANT SELECT</code> privileges. GetReport executes pure read-only extracts with zero mutation capability.
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Connect using a Snowflake role with <code className="font-mono bg-secondary px-1 py-0.5 rounded text-foreground text-[10px]">GRANT SELECT</code> privileges. GetReport executes pure read-only extracts with zero mutation capability.
                 </p>
               </div>
             </div>
 
+            {profiles !== null && (
+              <fieldset className="grid gap-2">
+                <legend className="text-xs font-medium">Connection profiles</legend>
+                <label className="grid gap-1 text-xs">
+                  Saved profile
+                  <select name="saved-profile" value={profiles.some((item) => item.name === profileName) ? profileName : ""}
+                    className="rounded-md border bg-background p-2"
+                    onChange={(event) => loadProfile(event.target.value)}>
+                    <option value="">Choose a profile</option>
+                    {profiles.map((item) => <option key={item.name}>{item.name}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs">
+                  Profile name
+                  <Input name="profile-name" maxLength={80} value={profileName} onChange={(event) => setProfileName(event.target.value)} />
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" type="button" variant="outline" onClick={saveProfile}>Save connection settings</Button>
+                  {profiles.some((item) => item.name === profileName) && (
+                    <Button size="sm" type="button" variant="ghost" onClick={async () => {
+                      try {
+                        await api.deleteSnowflakeProfile(profileName);
+                        setProfiles(profiles.filter((item) => item.name !== profileName));
+                        setProfileName("");
+                        setProfileMessage("Connection profile deleted.");
+                      } catch (error) {
+                        setProfileMessage(error instanceof Error ? error.message : "Unable to delete connection profile.");
+                      }
+                    }}>Delete profile</Button>
+                  )}
+                </div>
+                <p role="status" className="text-xs">{profileMessage}</p>
+              </fieldset>
+            )}
+
             {/* Account & User */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label htmlFor="snowflake-account" className="block text-xs font-medium text-stone-700 dark:text-zinc-300 mb-1">
-                  Account Identifier <span className="text-rose-500">*</span>
+                <label htmlFor="snowflake-account" className="block text-xs font-medium text-foreground mb-1">
+                  Account Identifier <span className="text-destructive">*</span>
                 </label>
                 <Input
                   id="snowflake-account"
@@ -564,16 +670,16 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   placeholder="e.g. orgname-accountname"
                   value={account}
                   onChange={(e) => setAccount(e.target.value)}
-                  className="bg-white border-stone-300 text-stone-900 placeholder:text-stone-400 dark:bg-[#0e1017] dark:border-white/10 dark:text-white dark:placeholder:text-zinc-500 text-xs h-10"
+                  className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-10"
                 />
-                <span className="text-[10px] text-stone-500 dark:text-zinc-500 mt-1 block">
-                  Identifier without https:// or snowflakecomputing.com
+                <span className="text-[10px] text-muted-foreground mt-1 block">
+                  Enter an account identifier or Snowflake connection hostname.
                 </span>
               </div>
 
               <div>
-                <label htmlFor="snowflake-user" className="block text-xs font-medium text-stone-700 dark:text-zinc-300 mb-1">
-                  Username <span className="text-rose-500">*</span>
+                <label htmlFor="snowflake-user" className="block text-xs font-medium text-foreground mb-1">
+                  Username <span className="text-destructive">*</span>
                 </label>
                 <Input
                   id="snowflake-user"
@@ -581,9 +687,9 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   placeholder="e.g. DATA_ANALYST"
                   value={user}
                   onChange={(e) => setUser(e.target.value)}
-                  className="bg-white border-stone-300 text-stone-900 placeholder:text-stone-400 dark:bg-[#0e1017] dark:border-white/10 dark:text-white dark:placeholder:text-zinc-500 text-xs h-10"
+                  className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-10"
                 />
-                <span className="text-[10px] text-stone-500 dark:text-zinc-500 mt-1 block">
+                <span className="text-[10px] text-muted-foreground mt-1 block">
                   Case-sensitive Snowflake user login
                 </span>
               </div>
@@ -591,23 +697,23 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
             {/* Auth Method Selector */}
             <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-stone-700 dark:text-zinc-300">
+              <span className="block text-xs font-medium text-foreground">
                 Authentication Method
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 p-1 rounded-xl bg-stone-200/80 border border-stone-300 dark:bg-black/40 dark:border-white/10 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 p-1 rounded-xl bg-secondary border border-border gap-1.5">
                 <button
                   type="button"
                   onClick={() => setAuthType("key_pair")}
                   className={cn(
                     "flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer",
                     authType === "key_pair"
-                      ? "bg-white text-stone-900 border border-stone-300 shadow-xs dark:bg-white/10 dark:text-white dark:border-white/20"
-                      : "text-stone-600 hover:text-stone-900 hover:bg-stone-100 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/[0.04]"
+                      ? "bg-card text-foreground border border-border"
+                      : "text-muted-foreground hover:text-foreground hover:bg-accent"
                   )}
                 >
-                  <KeyRound className="h-3.5 w-3.5 text-stone-600 dark:text-zinc-300 shrink-0" />
+                  <KeyRound className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   <span className="truncate">RSA Key-Pair</span>
-                  <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-stone-300/80 text-stone-800 font-semibold border border-stone-300 dark:bg-white/10 dark:text-zinc-200 dark:border-white/20 shrink-0">
+                  <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-secondary text-foreground font-semibold border border-border shrink-0">
                     Recommended
                   </span>
                 </button>
@@ -618,11 +724,11 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   className={cn(
                     "flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer",
                     authType === "password"
-                      ? "bg-white text-stone-900 border border-stone-300 shadow-xs dark:bg-white/10 dark:text-white dark:border-white/20"
-                      : "text-stone-600 hover:text-stone-900 hover:bg-stone-100 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/[0.04]"
+                      ? "bg-card text-foreground border border-border"
+                      : "text-muted-foreground hover:text-foreground hover:bg-accent"
                   )}
                 >
-                  <Lock className="h-3.5 w-3.5 text-stone-600 dark:text-zinc-400 shrink-0" />
+                  <Lock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   <span>Password</span>
                 </button>
               </div>
@@ -630,22 +736,22 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
             {/* Auth Input Fields */}
             {authType === "key_pair" ? (
-              <div className="p-3.5 rounded-xl bg-stone-100/90 border border-stone-300 dark:bg-[#0e1017] dark:border-white/10 space-y-3">
+              <div className="p-3.5 rounded-xl bg-muted border border-border space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-stone-700 dark:text-zinc-300 flex items-center gap-1.5">
-                    <KeyRound className="h-3.5 w-3.5 text-stone-600 dark:text-zinc-300" />
+                  <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                    <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>RSA Private Key</span>
-                    <span className="text-rose-500">*</span>
+                    <span className="text-destructive">*</span>
                   </span>
-                  <div className="flex items-center gap-1 bg-stone-200/90 dark:bg-black/40 p-0.5 rounded-lg border border-stone-300 dark:border-white/5">
+                  <div className="flex items-center gap-1 bg-secondary p-0.5 rounded-lg border border-border">
                     <button
                       type="button"
                       onClick={() => setKeyInputMode("file")}
                       className={cn(
                         "text-[11px] px-2 py-0.5 rounded-md transition-colors cursor-pointer",
                         keyInputMode === "file"
-                          ? "bg-white text-stone-900 font-semibold shadow-xs dark:bg-white/10 dark:text-white"
-                          : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white"
+                          ? "bg-card text-foreground font-semibold"
+                          : "text-muted-foreground hover:text-foreground"
                       )}
                     >
                       File Upload
@@ -656,8 +762,8 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                       className={cn(
                         "text-[11px] px-2 py-0.5 rounded-md transition-colors cursor-pointer",
                         keyInputMode === "paste"
-                          ? "bg-white text-stone-900 font-semibold shadow-xs dark:bg-white/10 dark:text-white"
-                          : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white"
+                          ? "bg-card text-foreground font-semibold"
+                          : "text-muted-foreground hover:text-foreground"
                       )}
                     >
                       Paste PEM
@@ -667,15 +773,15 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
                 {/* If key is loaded, show a clean verified pill card */}
                 {privateKeyPem ? (
-                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+                  <div className="p-3 rounded-xl bg-success/10 border border-success/40 space-y-2">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
                         <div className="min-w-0">
-                          <p className="text-xs font-mono font-medium text-emerald-800 dark:text-emerald-300 truncate max-w-[200px] sm:max-w-xs">
+                          <p className="text-xs font-mono font-medium text-success truncate max-w-[200px] sm:max-w-xs">
                             {privateKeyFileName || "PEM Key Loaded"}
                           </p>
-                          <span className="text-[10px] text-stone-500 dark:text-zinc-400 font-mono block">
+                          <span className="text-[10px] text-muted-foreground font-mono block">
                             {privateKeyPem.length} characters • Session vault encrypted
                           </span>
                         </div>
@@ -684,7 +790,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setShowRawPem(!showRawPem)}
-                          className="text-[10px] text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-200 px-2 py-1 rounded bg-stone-200/80 dark:bg-black/40 border border-stone-300 dark:border-white/10 cursor-pointer"
+                          className="text-[10px] text-muted-foreground hover:text-foreground px-2 py-1 rounded bg-secondary border border-border cursor-pointer"
                         >
                           {showRawPem ? "Hide" : "Preview"}
                         </button>
@@ -694,7 +800,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                             setPrivateKeyPem("");
                             setPrivateKeyFileName("");
                           }}
-                          className="text-[10px] text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 px-2 py-1 rounded bg-rose-500/10 border border-rose-500/20 cursor-pointer"
+                          className="text-[10px] text-destructive hover:text-destructive px-2 py-1 rounded bg-destructive/10 border border-destructive/40 cursor-pointer"
                         >
                           Clear
                         </button>
@@ -707,7 +813,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                         aria-label="Raw RSA Private Key Content"
                         value={privateKeyPem}
                         onChange={(e) => setPrivateKeyPem(e.target.value)}
-                        className="w-full p-2.5 rounded-lg border border-stone-300 bg-white text-stone-900 dark:border-white/10 dark:bg-black/60 dark:text-zinc-200 font-mono text-[10px] focus:outline-none focus:border-stone-400 dark:focus:border-white/40"
+                        className="w-full p-2.5 rounded-lg border border-border bg-card text-foreground font-mono text-[10px] focus:outline-none focus:border-border"
                       />
                     )}
                   </div>
@@ -724,8 +830,8 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                     }}
                     onDrop={handlePemDrop}
                     className={`p-4 sm:p-5 rounded-xl border-2 border-dashed transition-colors flex flex-col items-center justify-center text-center cursor-pointer ${isDraggingPem
-                        ? "border-[#800000] bg-[#800000]/5 text-[#800000] dark:border-white/50 dark:bg-white/10 dark:text-white"
-                        : "border-stone-300 bg-stone-200/50 text-stone-600 hover:border-stone-400 hover:bg-stone-200/80 dark:border-white/15 dark:bg-black/30 dark:text-zinc-400 dark:hover:border-white/30 dark:hover:bg-black/40"
+                        ? "border-primary bg-brand/5 text-brand"
+                        : "border-border bg-secondary text-muted-foreground hover:border-border hover:bg-accent"
                       }`}
                   >
                     <label className="cursor-pointer w-full flex flex-col items-center">
@@ -735,11 +841,11 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                         onChange={handleKeyFileUpload}
                         className="sr-only"
                       />
-                      <Upload className="h-5 w-5 mb-1.5 text-stone-600 dark:text-zinc-300" />
-                      <p className="text-xs font-semibold text-stone-800 dark:text-zinc-200">
+                      <Upload className="h-5 w-5 mb-1.5 text-muted-foreground" />
+                      <p className="text-xs font-semibold text-foreground">
                         Tap to select private key file (.pem), or drag and drop
                       </p>
-                      <p className="text-[10px] text-stone-500 dark:text-zinc-500 mt-0.5">
+                      <p className="text-[10px] text-muted-foreground mt-0.5">
                         Encrypted with HKDF/AES-256-GCM in memory session vault
                       </p>
                     </label>
@@ -752,13 +858,13 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                     placeholder="Paste PKCS#8 or OpenSSL RSA private key PEM here..."
                     value={privateKeyPem}
                     onChange={(e) => setPrivateKeyPem(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-stone-900 placeholder:text-stone-400 dark:border-white/10 dark:bg-black/40 dark:text-zinc-200 font-mono text-[11px] focus:outline-none focus:border-stone-400 dark:focus:border-white/40 focus:ring-1 focus:ring-stone-400/20 dark:focus:ring-white/20"
+                    className="w-full p-2.5 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground font-mono text-[11px] focus:outline-none focus:border-border focus:ring-1 focus:ring-ring"
                   />
                 )}
 
                 <div>
-                  <label htmlFor="snowflake-key-passphrase" className="block text-xs font-medium text-stone-700 dark:text-zinc-300 mb-1">
-                    Key Passphrase <span className="text-stone-500 dark:text-zinc-500 font-normal">(optional)</span>
+                  <label htmlFor="snowflake-key-passphrase" className="block text-xs font-medium text-foreground mb-1">
+                    Key Passphrase <span className="text-muted-foreground font-normal">(optional)</span>
                   </label>
                   <Input
                     id="snowflake-key-passphrase"
@@ -766,14 +872,14 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                     placeholder="Required only if RSA key is encrypted with a passphrase"
                     value={privateKeyPassphrase}
                     onChange={(e) => setPrivateKeyPassphrase(e.target.value)}
-                    className="bg-white border-stone-300 text-stone-900 placeholder:text-stone-400 dark:bg-[#08090e] dark:border-white/10 dark:text-white dark:placeholder:text-zinc-600 text-xs h-9"
+                    className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-9"
                   />
                 </div>
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl bg-[#0e1017] border border-white/10 space-y-2">
-                <label htmlFor="snowflake-password" className="block text-xs font-medium text-zinc-300">
-                  Account Password <span className="text-rose-400">*</span>
+              <div className="p-3.5 rounded-xl bg-card border border-border space-y-2">
+                <label htmlFor="snowflake-password" className="block text-xs font-medium text-foreground">
+                  Account Password <span className="text-destructive">*</span>
                 </label>
                 <Input
                   id="snowflake-password"
@@ -782,85 +888,85 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   placeholder="Enter your Snowflake password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="bg-[#08090e] border-white/10 text-white placeholder:text-zinc-600 text-xs h-10"
+                  className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-10"
                 />
               </div>
             )}
 
             {/* Warehouse and Context: 2x2 Grid */}
-            <div className="p-3.5 rounded-xl bg-[#0e1017] border border-white/10 space-y-2.5">
-              <span className="text-xs font-medium text-zinc-300 block">
-                Warehouse & Session Context <span className="text-zinc-500 font-normal">(Optional defaults)</span>
+            <div className="p-3.5 rounded-xl bg-card border border-border space-y-2.5">
+              <span className="text-xs font-medium text-foreground block">
+                Warehouse & Session Context <span className="text-muted-foreground font-normal">(Optional defaults)</span>
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label htmlFor="snowflake-warehouse" className="block text-[11px] text-zinc-400 mb-1">Warehouse</label>
+                  <label htmlFor="snowflake-warehouse" className="block text-[11px] text-muted-foreground mb-1">Warehouse</label>
                   <Input
                     id="snowflake-warehouse"
                     placeholder="COMPUTE_WH"
                     value={warehouse}
                     onChange={(e) => setWarehouse(e.target.value)}
-                    className="bg-[#08090e] border-white/10 text-white placeholder:text-zinc-600 text-xs h-9"
+                    className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-9"
                   />
                 </div>
                 <div>
-                  <label htmlFor="snowflake-database" className="block text-[11px] text-zinc-400 mb-1">Database</label>
+                  <label htmlFor="snowflake-database" className="block text-[11px] text-muted-foreground mb-1">Database</label>
                   <Input
                     id="snowflake-database"
                     placeholder="ANALYTICS_DB"
                     value={database}
                     onChange={(e) => setDatabase(e.target.value)}
-                    className="bg-[#08090e] border-white/10 text-white placeholder:text-zinc-600 text-xs h-9"
+                    className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-9"
                   />
                 </div>
                 <div>
-                  <label htmlFor="snowflake-schema" className="block text-[11px] text-zinc-400 mb-1">Schema</label>
+                  <label htmlFor="snowflake-schema" className="block text-[11px] text-muted-foreground mb-1">Schema</label>
                   <Input
                     id="snowflake-schema"
                     placeholder="PUBLIC"
                     value={schema}
                     onChange={(e) => setSchema(e.target.value)}
-                    className="bg-[#08090e] border-white/10 text-white placeholder:text-zinc-600 text-xs h-9"
+                    className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-9"
                   />
                 </div>
                 <div>
-                  <label htmlFor="snowflake-role" className="block text-[11px] text-zinc-400 mb-1">Role</label>
+                  <label htmlFor="snowflake-role" className="block text-[11px] text-muted-foreground mb-1">Role</label>
                   <Input
                     id="snowflake-role"
                     placeholder="READONLY_ROLE"
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
-                    className="bg-[#08090e] border-white/10 text-white placeholder:text-zinc-600 text-xs h-9"
+                    className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-9"
                   />
                 </div>
               </div>
             </div>
 
             {/* Sandbox mock driver toggle with Switch component */}
-            <div className="flex items-center justify-between p-3 rounded-xl bg-[#0e1017] border border-white/10 gap-3">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border gap-3">
               <div className="space-y-0.5 min-w-0">
-                <span className="text-xs font-medium text-zinc-200 block">Sandbox Mock Driver</span>
-                <p className="text-[11px] text-zinc-500 leading-normal">
+                <span className="text-xs font-medium text-foreground block">Sandbox Mock Driver</span>
+                <p className="text-[11px] text-muted-foreground leading-normal">
                   Simulates realistic multi-batch financial tables for testing without external cloud network requests.
                 </p>
               </div>
               <Switch
                 checked={useMock}
                 onCheckedChange={setUseMock}
-                className="data-[state=checked]:bg-emerald-500 shrink-0"
+                className="data-[state=checked]:bg-success/10 shrink-0"
               />
             </div>
 
             {connectionError && (
-              <div className="flex items-center gap-2.5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400">
+              <div className="flex items-center gap-2.5 p-3 rounded-xl bg-destructive/10 border border-destructive/40 text-xs text-destructive">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{connectionError}</span>
               </div>
             )}
 
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-white/10">
-              <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-zinc-500">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-border">
+              <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5 text-success shrink-0" />
                 <span>AES-256 encrypted session • 15m idle auto-expiry</span>
               </div>
 
@@ -869,14 +975,14 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   type="button"
                   variant="outline"
                   onClick={onClose}
-                  className="flex-1 sm:flex-none border-white/10 text-zinc-300 hover:bg-white/5 text-xs h-9"
+                  className="flex-1 sm:flex-none border-border text-foreground hover:bg-accent text-xs h-9"
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
                   disabled={isConnecting}
-                  className="flex-1 sm:flex-none bg-white hover:bg-zinc-200 text-black font-semibold text-xs px-5 shadow-sm h-9"
+                  className="flex-1 sm:flex-none bg-card hover:bg-accent text-foreground font-semibold text-xs px-5 h-9"
                 >
                   {isConnecting ? (
                     <>
@@ -898,17 +1004,22 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
         {/* STEP 2: SCHEMA EXPLORER & QUERY PREVIEW */}
         {step === "explorer" && (
           <div className="space-y-5 pt-3">
+            <div role="status" className="space-y-1 text-xs text-foreground">
+              <p>Authentication verified · Warehouse {connection?.warehouse ?? "unavailable"} · Role {connection?.role ?? "unavailable"}</p>
+              {!connection?.warehouse && <p>Select an accessible warehouse in the connection form to preview data.</p>}
+            </div>
+            {metadataError && <p role="alert" className="text-xs text-destructive">{metadataError}</p>}
             {/* Mode Switcher */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 p-1 rounded-xl bg-black/40 border border-white/10 w-full sm:w-auto">
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 p-1 rounded-xl bg-muted border border-border w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setQueryMode("builder")}
                   className={cn(
                     "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer text-center",
                     queryMode === "builder"
-                      ? "bg-white text-stone-900 border border-stone-300 shadow-xs font-semibold dark:bg-white/10 dark:border-white/20 dark:text-white"
-                      : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white"
+                      ? "bg-card text-foreground border border-border font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
                   )}
                 >
                   Tree Explorer
@@ -919,19 +1030,21 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   className={cn(
                     "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer text-center",
                     queryMode === "sql"
-                      ? "bg-white text-stone-900 border border-stone-300 shadow-xs font-semibold dark:bg-white/10 dark:border-white/20 dark:text-white"
-                      : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white"
+                      ? "bg-card text-foreground border border-border font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
                   )}
                 >
                   SQL Editor
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 text-xs text-zinc-400 self-end sm:self-auto">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground self-end sm:self-auto">
                 <Switch
-                  checked={useSampling}
+                  aria-label="Sample ten percent of rows"
+                  disabled={queryMode !== "builder"}
+                  checked={useSampling && queryMode === "builder"}
                   onCheckedChange={setUseSampling}
-                  className="data-[state=checked]:bg-emerald-500 scale-90"
+                  className="data-[state=checked]:bg-success/10 scale-90"
                 />
                 <span className="text-[11px]">10% Bernoulli Subsample</span>
               </div>
@@ -939,16 +1052,16 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
 
             {/* HIERARCHICAL TREE EXPLORER */}
             {queryMode === "builder" ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-3.5 sm:p-4 rounded-xl bg-[#0e1017] border border-white/10">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-3.5 sm:p-4 rounded-xl bg-card border border-border">
                 {/* Left Tree Explorer Sidebar */}
-                <div className="md:col-span-1 border-b md:border-b-0 md:border-r border-white/10 pb-3 md:pb-0 md:pr-3 space-y-3">
+                <div className="md:col-span-1 border-b md:border-b-0 md:border-r border-border pb-3 md:pb-0 md:pr-3 space-y-3">
                   <div className="relative">
-                    <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-zinc-500" />
+                    <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                     <Input
                       placeholder="Filter tables..."
                       value={treeSearch}
                       onChange={(e) => setTreeSearch(e.target.value)}
-                      className="bg-[#08090e] border-white/10 text-white placeholder:text-zinc-600 text-xs h-8 pl-8"
+                      className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-8 pl-8"
                     />
                   </div>
 
@@ -960,17 +1073,17 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                           <button
                             type="button"
                             onClick={() => toggleDatabaseNode(db.name)}
-                            className="w-full flex items-center justify-between p-1.5 rounded hover:bg-white/5 text-zinc-300 text-left font-mono"
+                            className="w-full flex items-center justify-between p-1.5 rounded hover:bg-accent text-foreground text-left font-mono"
                           >
                             <span className="flex items-center gap-1.5 truncate">
-                              {isDbExpanded ? <ChevronDown className="h-3.5 w-3.5 text-zinc-500 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-500 shrink-0" />}
-                              <Database className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                              {isDbExpanded ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                              <Database className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                               <span className="truncate">{db.name}</span>
                             </span>
                           </button>
 
                           {isDbExpanded && (
-                            <div className="pl-4 space-y-1 border-l border-white/5 ml-2">
+                            <div className="pl-4 space-y-1 border-l border-border ml-2">
                               {schemas.map((sc) => {
                                 const scKey = `${db.name}.${sc.name}`;
                                 const isScExpanded = expandedSchemas.has(scKey);
@@ -979,17 +1092,17 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => toggleSchemaNode(db.name, sc.name)}
-                                      className="w-full flex items-center justify-between p-1 rounded hover:bg-white/5 text-zinc-400 text-left font-mono text-[11px]"
+                                      className="w-full flex items-center justify-between p-1 rounded hover:bg-accent text-muted-foreground text-left font-mono text-[11px]"
                                     >
                                       <span className="flex items-center gap-1.5 truncate">
-                                        {isScExpanded ? <ChevronDown className="h-3 w-3 text-zinc-500 shrink-0" /> : <ChevronRight className="h-3 w-3 text-zinc-500 shrink-0" />}
-                                        <Folder className="h-3 w-3 text-zinc-400 shrink-0" />
+                                        {isScExpanded ? <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" /> : <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />}
+                                        <Folder className="h-3 w-3 text-muted-foreground shrink-0" />
                                         <span className="truncate">{sc.name}</span>
                                       </span>
                                     </button>
 
                                     {isScExpanded && (
-                                      <div className="pl-4 space-y-0.5 border-l border-white/5 ml-2">
+                                      <div className="pl-4 space-y-0.5 border-l border-border ml-2">
                                         {filteredTreeObjects.map((obj) => {
                                           const isSelected = selectedTable === obj.name;
                                           return (
@@ -1000,15 +1113,15 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                                               className={cn(
                                                 "w-full flex items-center justify-between p-1 rounded text-left text-[11px] font-mono transition-colors",
                                                 isSelected
-                                                  ? "bg-stone-200 text-stone-900 font-semibold dark:bg-white/10 dark:text-white"
-                                                  : "text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-white/5 dark:hover:text-zinc-200"
+                                                  ? "bg-secondary text-foreground font-semibold"
+                                                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
                                               )}
                                             >
                                               <span className="flex items-center gap-1.5 truncate">
-                                                <Table className="h-3 w-3 text-emerald-400 shrink-0" />
+                                                <Table className="h-3 w-3 text-success shrink-0" />
                                                 <span className="truncate">{obj.name}</span>
                                               </span>
-                                              <span className="text-[9px] text-zinc-500 shrink-0">
+                                              <span className="text-[9px] text-muted-foreground shrink-0">
                                                 {obj.row_count ? `${(obj.row_count / 1000).toFixed(0)}k` : obj.type}
                                               </span>
                                             </button>
@@ -1030,66 +1143,84 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                 {/* Right Details & Sample Row Calculator */}
                 <div className="md:col-span-2 space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                    <div className="p-3 rounded-lg bg-black/40 border border-white/5">
-                      <span className="text-[10px] text-zinc-500 block mb-0.5 font-mono">SELECTED OBJECT</span>
-                      <div className="font-mono text-white text-xs font-semibold truncate">
+                    <div className="p-3 rounded-lg bg-muted border border-border">
+                      <span className="text-[10px] text-muted-foreground block mb-0.5 font-mono">SELECTED OBJECT</span>
+                      <div className="font-mono text-foreground text-xs font-semibold truncate">
                         {selectedTable ? `"${selectedDb}"."${selectedSchema}"."${selectedTable}"` : "None selected"}
                       </div>
-                      <span className="text-[10px] text-zinc-500 mt-1 block">
+                      <span className="text-[10px] text-muted-foreground mt-1 block">
                         Type: {selectedObjectMeta?.type || "TABLE"}
                       </span>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-black/40 border border-white/5">
-                      <span className="text-[10px] text-zinc-500 block mb-0.5 font-mono">WAREHOUSE ROWS</span>
-                      <div className="font-mono text-emerald-400 text-xs font-semibold">
-                        {selectedObjectMeta?.row_count !== undefined
+                    <div className="p-3 rounded-lg bg-muted border border-border">
+                      <span className="text-[10px] text-muted-foreground block mb-0.5 font-mono">WAREHOUSE ROWS</span>
+                      <div className="font-mono text-success text-xs font-semibold">
+                        {selectedObjectMeta?.row_count != null
                           ? selectedObjectMeta.row_count.toLocaleString()
                           : "Metadata query"}
                       </div>
-                      <span className="text-[10px] text-zinc-500 mt-1 block">
-                        {selectedObjectMeta?.bytes !== undefined
-                          ? `${(selectedObjectMeta.bytes / (1024 * 1024)).toFixed(1)} MB uncompressed`
+                      <span className="text-[10px] text-muted-foreground mt-1 block">
+                        {selectedObjectMeta?.bytes != null
+                          ? `${(selectedObjectMeta.bytes / (1024 * 1024)).toFixed(1)} MiB estimated full scan`
                           : "Live cluster"}
                       </span>
                     </div>
                   </div>
 
-                  {/* Sample Row Calculations & Memory Budget Card */}
-                  {sampleMetrics && (
-                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 text-xs space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="font-semibold text-zinc-200 flex items-center gap-1.5 font-mono text-[11px]">
-                          <HardDrive className="h-3.5 w-3.5 text-zinc-300 shrink-0" />
-                          Ingestion Budget Calculator
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className={sampleMetrics.isSafe ? "border-emerald-500/30 text-emerald-400 bg-emerald-500/10 text-[10px]" : "border-rose-500/30 text-rose-400 bg-rose-500/10 text-[10px]"}
-                        >
-                          {sampleMetrics.isSafe ? "Within 150MB Ceiling" : "Exceeds Safety Ceiling"}
-                        </Badge>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono text-zinc-300">
-                        <div className="p-2 rounded bg-black/30 border border-white/5">
-                          <span className="text-zinc-500 text-[10px] block">Avg Row Width</span>
-                          <span>~{sampleMetrics.avgRowBytes} bytes/row</span>
-                        </div>
-                        <div className="p-2 rounded bg-black/30 border border-white/5">
-                          <span className="text-zinc-500 text-[10px] block">Projected Extract</span>
-                          <span>{sampleMetrics.effectiveRows.toLocaleString()} rows</span>
-                        </div>
-                        <div className="p-2 rounded bg-black/30 border border-white/5">
-                          <span className="text-zinc-500 text-[10px] block">Estimated Parquet</span>
-                          <span>~{sampleMetrics.estimatedMb} MB</span>
-                        </div>
-                      </div>
-                    </div>
+                  {selection && (
+                    <fieldset className="space-y-2 rounded-lg border p-3 text-xs">
+                      <legend className="px-1">Import scope</legend>
+                      {columnInfo?.key === selectionKey && columnInfo.error && (
+                        <p role="alert">{columnInfo.error}</p>
+                      )}
+                      {columnOptions.length > 0 && (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p>{scope.columns === null ? "All columns included" : `${scope.columns.length} columns selected`}</p>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => updateScope({ columns: null })}>Use all columns</Button>
+                          </div>
+                          <div className="max-h-32 space-y-1 overflow-auto">
+                            {columnOptions.map((column) => (
+                              <label className="flex items-center gap-2" key={column}>
+                                <input type="checkbox" name="import-columns" value={column}
+                                  checked={selectedColumns.has(column)}
+                                  onChange={(event) => {
+                                    const current = scope.columns ?? columnOptions;
+                                    updateScope({ columns: event.target.checked
+                                      ? [...current, column]
+                                      : current.filter((name) => name !== column) });
+                                  }} />
+                                {column}
+                              </label>
+                            ))}
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            <label className="grid gap-1">Date or timestamp column
+                              <select className="rounded-md border bg-background p-2" name="date-column" value={scope.dateColumn}
+                                onChange={(event) => updateScope(event.target.value
+                                  ? { dateColumn: event.target.value }
+                                  : { dateColumn: "", start: "", end: "" })}>
+                                <option value="">No date filter</option>
+                                {columnOptions.map((column) => <option key={column}>{column}</option>)}
+                              </select>
+                            </label>
+                            <label className="grid gap-1">Start date
+                              <Input type="date" name="start-date" value={scope.start} disabled={!scope.dateColumn}
+                                onChange={(event) => updateScope({ start: event.target.value })} />
+                            </label>
+                            <label className="grid gap-1">End date (exclusive)
+                              <Input type="date" name="end-date" value={scope.end} disabled={!scope.dateColumn}
+                                onChange={(event) => updateScope({ end: event.target.value })} />
+                            </label>
+                          </div>
+                        </>
+                      )}
+                    </fieldset>
                   )}
 
                   {isLoadingMetadata && (
-                    <div className="flex items-center gap-2 text-xs text-zinc-300">
+                    <div className="flex items-center gap-2 text-xs text-foreground">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       <span>Loading metadata from warehouse...</span>
                     </div>
@@ -1098,12 +1229,12 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
               </div>
             ) : (
               /* MONOSPACE SQL EDITOR */
-              <div className="p-3.5 sm:p-4 rounded-xl bg-[#0e1017] border border-white/10 space-y-3">
+              <div className="p-3.5 sm:p-4 rounded-xl bg-card border border-border space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <label htmlFor="snowflake-sql-editor" className="block text-xs font-medium text-zinc-300 font-mono">
+                  <label htmlFor="snowflake-sql-editor" className="block text-xs font-medium text-foreground font-mono">
                     Snowflake SQL Query (Monospace Editor)
                   </label>
-                  <span className="text-[10px] text-zinc-500 font-mono">
+                  <span className="text-[10px] text-muted-foreground font-mono">
                     Read-only (SELECT / WITH)
                   </span>
                 </div>
@@ -1115,22 +1246,17 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   value={customSql}
                   onChange={(e) => setCustomSql(e.target.value)}
                   placeholder="SELECT * FROM ANALYTICS_DB.PUBLIC.TRANSACTIONS WHERE amount > 100"
-                  className="w-full p-3 rounded-lg border border-white/10 bg-[#08090e] text-zinc-100 font-mono text-xs focus:outline-none focus:border-white/40"
+                  className="w-full p-3 rounded-lg border border-border bg-card text-foreground font-mono text-xs focus:outline-none focus:border-border"
                 />
 
                 {sqlValidationError ? (
-                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 font-mono">
+                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-destructive/10 border border-destructive/40 text-xs text-destructive font-mono">
                     <AlertTriangle className="h-4 w-4 shrink-0" />
                     <span>{sqlValidationError}</span>
                   </div>
                 ) : (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-zinc-500">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-muted-foreground">
                     <span>Queries validated using Snowflake AST parser. Prohibits DDL/DML mutations.</span>
-                    {useSampling && (
-                      <Badge variant="outline" className="text-[9px] bg-white/5 text-zinc-300 border-white/10 self-start sm:self-auto">
-                        10% Bernoulli Sampling Active
-                      </Badge>
-                    )}
                   </div>
                 )}
               </div>
@@ -1139,16 +1265,16 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
             {/* Resolved Execution Query Preview & Label */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
               <div className="md:col-span-2">
-                <span className="block text-[11px] text-zinc-400 mb-1 font-mono">
+                <span className="block text-[11px] text-muted-foreground mb-1 font-mono">
                   Resolved Execution Query
                 </span>
-                <div className="p-2.5 rounded-lg bg-black/40 border border-white/5 font-mono text-[11px] text-zinc-300 truncate">
-                  {activeQuery || "Select a table or enter SQL..."}
+                <div className="p-2.5 rounded-lg bg-muted border border-border font-mono text-[11px] text-foreground truncate">
+                  {previewData?.query || "Run preflight to see the query that will be imported."}
                 </div>
               </div>
 
               <div>
-                <label htmlFor="snowflake-dataset-label" className="block text-[11px] text-zinc-400 mb-1">
+                <label htmlFor="snowflake-dataset-label" className="block text-[11px] text-muted-foreground mb-1">
                   Dataset Label
                 </label>
                 <Input
@@ -1156,7 +1282,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   placeholder="e.g. sales_transactions"
                   value={datasetLabel}
                   onChange={(e) => setDatasetLabel(e.target.value)}
-                  className="bg-[#0e1017] border-white/10 text-white placeholder:text-zinc-500 text-xs h-9"
+                  className="bg-card border-border text-foreground placeholder:text-muted-foreground text-xs h-9"
                 />
               </div>
             </div>
@@ -1169,40 +1295,44 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                   variant="outline"
                   size="sm"
                   onClick={handlePreview}
-                  disabled={!activeQuery || isPreviewing || Boolean(sqlValidationError)}
-                  className="border-stone-300 bg-stone-200/80 text-stone-800 hover:bg-stone-300 dark:border-white/10 dark:bg-white/5 dark:text-zinc-200 dark:hover:bg-white/10 text-xs gap-1.5"
+                  disabled={!canPreview || isPreviewing}
+                  className="border-border bg-secondary text-foreground hover:bg-accent text-xs gap-1.5"
                 >
                   {isPreviewing ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Eye className="h-3.5 w-3.5 text-stone-600 dark:text-zinc-300" />
+                    <Eye className="h-3.5 w-3.5 text-muted-foreground" />
                   )}
-                  Preview 25 Rows
+                  Run Preflight
                 </Button>
 
-                <div className="flex flex-wrap items-center gap-2 text-[10px] sm:text-[11px] text-stone-600 dark:text-zinc-500 font-mono">
-                  {useSampling && (
-                    <Badge variant="outline" className="border-stone-300 bg-stone-200/80 text-stone-700 dark:border-white/10 dark:bg-white/5 dark:text-zinc-300 text-[10px]">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] sm:text-[11px] text-muted-foreground font-mono">
+                  {queryMode === "builder" && useSampling && (
+                    <Badge variant="outline" className="border-border bg-secondary text-foreground text-[10px]">
                       Sampled (10%)
                     </Badge>
                   )}
-                  <span>150MB Parquet Ceiling Budget</span>
+                  {connection?.max_extract_bytes && (
+                    <span>{connection.max_extract_bytes / (1024 * 1024)} MiB extract limit</span>
+                  )}
                 </div>
               </div>
 
+              <p role="status" className="text-xs">{previewData?.read_access ? "Read access verified for this selection." : ""}</p>
+              {previewError && <p role="alert" className="text-xs text-destructive">{previewError}</p>}
               {previewData && (
-                <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-zinc-400 pb-1 border-b border-white/5">
+                <div className="p-3 rounded-xl bg-muted border border-border space-y-2">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground pb-1 border-b border-border">
                     <span>Columns: {previewData.columns.length}</span>
                     <span>Sample Rows: {previewData.rows.length}</span>
                   </div>
 
                   <div className="overflow-x-auto max-h-56 -mx-1 px-1">
-                    <table className="w-full text-[11px] font-mono text-zinc-300 min-w-full">
+                    <table className="w-full text-[11px] font-mono text-foreground min-w-full">
                       <thead>
-                        <tr className="border-b border-white/10 text-left text-zinc-400">
+                        <tr className="border-b border-border text-left text-muted-foreground">
                           {previewData.columns.map((col) => (
-                            <th key={col} className="p-2 whitespace-nowrap bg-white/[0.02]">
+                            <th key={col} className="p-2 whitespace-nowrap bg-muted">
                               {col}
                             </th>
                           ))}
@@ -1212,12 +1342,12 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
                         {previewData.rows.map((row) => {
                           const rowSignature = previewData.columns.slice(0, 3).map((col) => String(row[col] ?? '')).join('::');
                           return (
-                            <tr key={`row-${rowSignature}`} className="border-b border-white/5 hover:bg-white/[0.02]">
+                            <tr key={`row-${rowSignature}`} className="border-b border-border hover:bg-accent">
                               {previewData.columns.map((col) => (
                                 <td key={col} className="p-2 whitespace-nowrap">
                                   {row[col] !== null && row[col] !== undefined
                                     ? String(row[col])
-                                    : <span className="text-zinc-600 italic">null</span>}
+                                    : <span className="text-muted-foreground italic">null</span>}
                                 </td>
                               ))}
                             </tr>
@@ -1231,12 +1361,12 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
             </div>
 
             {/* ACTION FOOTER */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-white/10">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-border">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setStep("auth")}
-                className="w-full sm:w-auto border-white/10 text-zinc-300 hover:bg-white/5 text-xs h-9"
+                className="w-full sm:w-auto border-border text-foreground hover:bg-accent text-xs h-9"
               >
                 Back to Credentials
               </Button>
@@ -1244,8 +1374,8 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
               <Button
                 type="button"
                 onClick={handleImport}
-                disabled={!activeQuery || isImporting || Boolean(sqlValidationError)}
-                className="w-full sm:w-auto bg-white hover:bg-zinc-200 text-black font-semibold text-xs px-6 shadow-sm h-9"
+                disabled={!previewData?.read_access || isImporting || isPreviewing}
+                className="w-full sm:w-auto bg-card hover:bg-accent text-foreground font-semibold text-xs px-6 h-9"
               >
                 {isImporting ? (
                   <>

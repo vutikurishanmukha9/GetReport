@@ -11,17 +11,6 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-export interface DatasetItem {
-  task_id: string;
-  filename: string;
-  rows: number;
-  columns_count: number;
-  columns: string[];
-  numeric_columns?: string[];
-  categorical_columns?: string[];
-  created_at?: string;
-}
-
 export interface SchemaColumnMeta {
   name: string;
   type: number;
@@ -101,10 +90,4 @@ export const FILTER_OPERATORS = [
   { id: "is_not_null", label: "Is Not Null" },
 ];
 
-export const COLOR_PALETTES = [
-  { id: "supersetColors", label: "Classic Ocean", preview: ["#1FA8C9", "#454E7C", "#5AC189", "#FF7F44"] },
-  { id: "modernDark", label: "Modern Dark", preview: ["#38bdf8", "#818cf8", "#34d399", "#fbbf24"] },
-  { id: "airbnb", label: "Airbnb Coral", preview: ["#FF5A5F", "#00A699", "#7B0051", "#007A87"] },
-  { id: "d3Category10", label: "D3 Categorical", preview: ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"] },
-  { id: "emerald", label: "Emerald Clean", preview: ["#10b981", "#059669", "#34d399", "#3b82f6"] },
-];
+export { BI_PALETTES as COLOR_PALETTES } from "@/lib/chart-theme";

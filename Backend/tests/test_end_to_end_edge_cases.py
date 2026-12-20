@@ -133,3 +133,17 @@ def run_all_edge_cases():
 
 def test_all_edge_cases():
     assert run_all_edge_cases() is True
+
+
+def test_dataset_profile_preserves_statistic_columns_and_counts_repeated_rows():
+    frame = pl.DataFrame({
+        "statistic": pl.Series([1, 1, 1, 2], dtype=pl.UInt8),
+        "_statistic": ["a", "a", "a", "b"],
+    })
+    profile = get_dataset_info(frame)
+    assert profile["columns"] == ["statistic", "_statistic"]
+    assert profile["duplicate_rows"] == 2
+    assert profile["numeric_columns"] == ["statistic"]
+    minimum = profile["summary"]["__statistic"].index("min")
+    assert profile["summary"]["statistic"][minimum] == 1
+    assert profile["summary"]["_statistic"][minimum] == "a"

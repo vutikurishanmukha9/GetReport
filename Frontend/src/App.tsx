@@ -1,12 +1,12 @@
 import { Suspense, useEffect } from "react";
-import { LazyMotion, domAnimation } from "framer-motion";
+import { LazyMotion, MotionConfig, domAnimation } from "framer-motion";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { ScrollToTop } from "./components/ScrollToTop";
-import { Loader2 } from "lucide-react";
+import { PageLoader } from "./components/PageLoader";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 
@@ -37,50 +37,42 @@ const queryClient = new QueryClient({
   },
 });
 
-const PageLoader = () => (
-  <div className="min-h-screen flex flex-col items-center justify-center space-y-3 bg-background animate-in fade-in duration-300" role="status" aria-live="polite">
-    <Loader2 className="h-8 w-8 text-primary animate-spin" />
-    <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">Loading application...</span>
-  </div>
-);
-
 const DocumentMetadata = () => {
   const location = useLocation();
 
   useEffect(() => {
-    const labels = {
-      "/": "GetReport | Data quality reports you can trust",
-      "/workspace": "Workspace | GetReport",
-      "/dashboard": "Audit history | GetReport",
-      "/analytics": "Interactive BI Analytics | GetReport",
-      "/documentation": "Documentation | GetReport",
-      "/features": "Features | GetReport",
-      "/pricing": "Pricing | GetReport",
-      "/examples": "Examples | GetReport",
-    } as const;
-    const path = location.pathname;
-    if (path in labels) {
-      // SAFETY: 'in' operator check strictly validates that path exists in labels map keys
-      document.title = labels[path as keyof typeof labels];
-    } else {
-      document.title = "GetReport";
-    }
+    const labels = new Map([
+      ["/", "GetReport | Data quality reports you can trust"],
+      ["/workspace", "Workspace | GetReport"],
+      ["/dashboard", "Audit history | GetReport"],
+      ["/analytics", "Interactive BI Analytics | GetReport"],
+      ["/documentation", "Documentation | GetReport"],
+      ["/features", "Features | GetReport"],
+      ["/pricing", "Pricing | GetReport"],
+      ["/examples", "Examples | GetReport"],
+      ["/how-it-works", "How it works | GetReport"],
+      ["/contact", "Contact | GetReport"],
+      ["/privacy-policy", "Privacy policy | GetReport"],
+      ["/terms-of-service", "Terms of service | GetReport"],
+    ]);
+    document.title = labels.get(location.pathname) ?? "Page not found | GetReport";
   }, [location.pathname]);
 
   return null;
 };
 
 const App = () => (
+  <MotionConfig reducedMotion="user">
   <LazyMotion features={domAnimation}>
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
         <Sonner />
         <BrowserRouter>
-          <ScrollToTop />
           <DocumentMetadata />
           <ErrorBoundary fallbackTitle="Application Interface">
             <Suspense fallback={<PageLoader />}>
+              <ScrollToTop />
               <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/workspace" element={<Workspace />} />
@@ -107,6 +99,7 @@ const App = () => (
       </TooltipProvider>
     </QueryClientProvider>
   </LazyMotion>
+  </MotionConfig>
 );
 
 export default App;

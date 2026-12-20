@@ -1,6 +1,7 @@
 from __future__ import annotations
 import logging
 import math
+import re
 import warnings
 import polars as pl
 from app.core.config import settings
@@ -13,7 +14,7 @@ IQR_UPPER_MULTIPLIER: float = getattr(settings, "IQR_UPPER_MULTIPLIER", 1.5)
 # Non-negative column name indicators
 NON_NEGATIVE_KEYWORDS = {"price", "cost", "age", "count", "quantity", "revenue", "amount", "salary", "fee", "rate", "income"}
 
-def detect_outliers(df: pl.DataFrame, numeric_cols: list[str]) -> dict[str, dict]:
+def detect_outliers(df: pl.DataFrame, numeric_cols: list[str], *, iqr_multiplier: float | None = None) -> dict[str, dict]:
     """
     Ensemble Outlier & Anomaly Detection Subsystem with Skewness-Adjusted Bounds.
     
@@ -51,7 +52,9 @@ def detect_outliers(df: pl.DataFrame, numeric_cols: list[str]) -> dict[str, dict
         for col in numeric_cols:
             col_l = col.lower()
             # Exclude identifiers and credential/PAN columns from numeric outlier profiling
-            if any(id_kw in col_l for id_kw in ("id", "ssn", "card", "credit_card", "pan", "zip", "postal", "api_key", "token")):
+            if re.search(r"(?:^|_)id(?:$|_)", col_l) or any(
+                id_kw in col_l for id_kw in ("ssn", "card", "credit_card", "pan", "zip", "postal", "api_key", "token")
+            ):
                 continue
             # Exclude binary classification targets or flags (e.g. churned) so they are not flagged as outliers
             try:
@@ -79,8 +82,8 @@ def detect_outliers(df: pl.DataFrame, numeric_cols: list[str]) -> dict[str, dict
             is_heavy_skew = raw_skew > 2.0
             
             # Standard Mild & Severe IQR Bounds
-            lower_mild = q1 - IQR_LOWER_MULTIPLIER * iqr
-            upper_mild = q3 + IQR_UPPER_MULTIPLIER * iqr
+            lower_mild = q1 - (iqr_multiplier if iqr_multiplier is not None else IQR_LOWER_MULTIPLIER) * iqr
+            upper_mild = q3 + (iqr_multiplier if iqr_multiplier is not None else IQR_UPPER_MULTIPLIER) * iqr
             lower_severe = q1 - 3.0 * iqr
             upper_severe = q3 + 3.0 * iqr
 
@@ -180,25 +183,21 @@ def detect_outliers(df: pl.DataFrame, numeric_cols: list[str]) -> dict[str, dict
                 from sklearn.ensemble import IsolationForest
                 from sklearn.neighbors import LocalOutlierFactor
 
-                # Prepare scaled numpy array for top numeric columns (pure Polars -> NumPy)
+                # Sample in Polars BEFORE NumPy materialization (avoids cloning huge arrays)
                 eval_cols = numeric_cols[:5]
-                clean_arr = df.select([
+                MAX_MULTIVARIATE_SAMPLES = 2500
+                total_samples = n_rows
+                if total_samples > MAX_MULTIVARIATE_SAMPLES:
+                    sampled_df = df.select(eval_cols).sample(n=MAX_MULTIVARIATE_SAMPLES, seed=42)
+                    sample_size = sampled_df.height
+                else:
+                    sampled_df = df.select(eval_cols)
+                    sample_size = total_samples
+
+                eval_arr = sampled_df.select([
                     pl.col(c).cast(pl.Float64, strict=False).fill_null(0.0)
                     for c in eval_cols
                 ]).to_numpy()
-
-                # Safeguard: LOF has O(N^2) distance memory & complexity.
-                # If n_rows > 10,000, sample down to 10,000 to prevent O(N^2) memory and CPU lockups.
-                MAX_MULTIVARIATE_SAMPLES = 2500
-                total_samples = len(clean_arr)
-                if total_samples > MAX_MULTIVARIATE_SAMPLES:
-                    rng = np.random.default_rng(42)
-                    sample_indices = rng.choice(total_samples, size=MAX_MULTIVARIATE_SAMPLES, replace=False)
-                    eval_arr = clean_arr[sample_indices]
-                    sample_size = MAX_MULTIVARIATE_SAMPLES
-                else:
-                    eval_arr = clean_arr
-                    sample_size = total_samples
 
                 # Clip extreme float values to avoid float overflow in distance / tree metrics
                 eval_arr = np.clip(np.where(np.isfinite(eval_arr), eval_arr, 0.0), -1e12, 1e12)
@@ -206,11 +205,11 @@ def detect_outliers(df: pl.DataFrame, numeric_cols: list[str]) -> dict[str, dict
                 if sample_size >= 20:
                     with warnings.catch_warnings(), np.errstate(all="ignore"):
                         warnings.simplefilter("ignore", UserWarning)
-                        iso = IsolationForest(contamination=0.02, random_state=42, n_estimators=50, n_jobs=-1)
+                        iso = IsolationForest(contamination=0.02, random_state=42, n_estimators=50, n_jobs=1)
                         iso_preds = iso.fit_predict(eval_arr)
                         sample_iso_outliers = int((iso_preds == -1).sum())
 
-                        lof = LocalOutlierFactor(n_neighbors=15, contamination=0.02, n_jobs=-1)
+                        lof = LocalOutlierFactor(n_neighbors=15, contamination=0.02, n_jobs=1)
                         lof_preds = lof.fit_predict(eval_arr)
                         sample_high_conf = int(((iso_preds == -1) & (lof_preds == -1)).sum())
 
@@ -263,15 +262,11 @@ def detect_time_series_stl_outliers(df: pl.DataFrame, date_col: str, numeric_col
         n = len(series_vec)
 
         try:
-            import pandas as pd
             from statsmodels.tsa.seasonal import STL
-            ts_pd = clean_df.to_pandas()
-            ts_pd[date_col] = pd.to_datetime(ts_pd[date_col])
-            ts_pd.set_index(date_col, inplace=True)
-            res = STL(ts_pd[numeric_col].astype(float), period=7, seasonal=13).fit()
-            trend = res.trend.values
-            seasonal = res.seasonal.values
-            resid = res.resid.values
+            res = STL(series_vec.astype(float), period=7, seasonal=13).fit()
+            trend = np.asarray(res.trend, dtype=float)
+            seasonal = np.asarray(res.seasonal, dtype=float)
+            resid = np.asarray(res.resid, dtype=float)
         except Exception:
             # Pure NumPy Fallback: Rolling Mean Trend + Weekly Seasonal Decomposition
             window = 7

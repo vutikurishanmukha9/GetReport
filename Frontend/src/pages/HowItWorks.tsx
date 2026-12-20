@@ -1,23 +1,15 @@
 import { useState } from "react";
-import {
-  Upload, Search, FileDown, Cpu,
-  CheckCircle2, Terminal, ChevronRight, ChevronLeft,
-  ShieldCheck, Layers, RefreshCw, Activity, Code2
-} from "lucide-react";
+import { ArrowDown, ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { CtaBanner } from "@/components/CtaBanner";
-import { BackgroundGrid } from "@/components/BackgroundGrid";
 
 interface PipelineStep {
   id: string;
   stepNum: string;
-  icon: typeof Upload;
   title: string;
-  shortDesc: string;
   fullDesc: string;
   badge: string;
   codeSnippet: string;
@@ -30,9 +22,7 @@ const pipelineSteps: PipelineStep[] = [
   {
     id: "ingest",
     stepNum: "01",
-    icon: Upload,
     title: "Polars zero-copy ingestion",
-    shortDesc: "Streaming buffer parsing with automatic encoding and delimiter detection.",
     fullDesc: "When a file is uploaded, the engine memory-maps the raw binary directly into Polars ChunkedArrays. It samples the first 1,000 lines to resolve CSV delimiters, UTF-8/CP1252 encodings, and infers strict Arrow data types without touching disk storage.",
     badge: "SUB-50MS STREAMING",
     codeLanguage: "python",
@@ -61,9 +51,7 @@ df = pl.read_csv(
   {
     id: "hygiene",
     stepNum: "02",
-    icon: Search,
     title: "Data quality audit and issue ledger",
-    shortDesc: "9-category quality audit with interactive human-in-the-loop approvals.",
     fullDesc: "Every column is scanned across 4 mathematical dimensions: Completeness (35%), Consistency (25%), Validity (25%), and Stability (15%). Identified quality flags are placed in the Issue Ledger where users can approve, reject, or customize transformations.",
     badge: "A-F CONFIDENCE SCORING",
     codeLanguage: "python",
@@ -94,9 +82,7 @@ if user_decisions["col_amount"] == "approve":
   {
     id: "stats",
     stepNum: "03",
-    icon: Activity,
     title: "Statistical tests and drift checks",
-    shortDesc: "Pearson correlations, VIF multicollinearity, and conceptual drift checks.",
     fullDesc: "Computes Pearson and Spearman correlation matrices, Variance Inflation Factors (VIF > 5.0) for redundant variables, and Kolmogorov-Smirnov tests for drift across time segments.",
     badge: "MULTIVARIATE RIGOR",
     codeLanguage: "python",
@@ -124,9 +110,7 @@ corr_matrix = df.select(numeric_cols).corr()`,
   {
     id: "rag",
     stepNum: "04",
-    icon: Cpu,
     title: "Domain classification and insight synthesis",
-    shortDesc: "Semantic business context classification and grounded insight generation.",
     fullDesc: "Classifies column names into business domains such as Retail, SaaS, or Healthcare. Aggregated metrics are sent to a language model to generate executive summaries without sending raw records.",
     badge: "EPHEMERAL AI SYNTHESIS",
     codeLanguage: "json",
@@ -155,9 +139,7 @@ corr_matrix = df.select(numeric_cols).corr()`,
   {
     id: "pdf",
     stepNum: "05",
-    icon: FileDown,
     title: "PDF report compilation",
-    shortDesc: "Print-ready audit document generated via WeasyPrint.",
     fullDesc: "Compiles findings into a PDF using WeasyPrint. The document includes Matplotlib correlation charts, summary metrics, column scorecards, and an SHA-256 verification receipt.",
     badge: "WEASYPRINT PRINT ENGINE",
     codeLanguage: "python",
@@ -188,223 +170,118 @@ pdf_bytes = weasyprint.HTML(string=html_document).write_pdf(
   }
 ];
 
+
+const invariants = [
+  { title: "Zero disk storage", description: "The pipeline processes raw data in memory. Session cleanup clears temporary buffers." },
+  { title: "Deterministic seeds", description: "Statistical sample approximations use fixed random seeds so audit scores can be reproduced." },
+  { title: "Reversible DAGs", description: "The Issue Ledger records transformation lineage so you can inspect the source and remediated states." },
+  { title: "Confidential RAG", description: "The language model receives aggregate metrics such as mean, count, and VIF. Raw patient and customer rows stay out of prompts." },
+];
+
 export const HowItWorks = () => {
-  const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
-  const activeStep = pipelineSteps[activeStepIndex];
+  const [activeIndex, setActiveIndex] = useState(0);
+  const active = pipelineSteps[activeIndex];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F2EB] text-stone-900 dark:bg-[#07080a] dark:text-zinc-100 animate-in fade-in duration-500 relative">
-      {/* Technical Background Grid & Film Grain */}
-      <BackgroundGrid patternId="howitworks-grid-blueprint" />
-      <Header onReset={() => { }} showReset={false} />
-
-      <main className="flex-1 pt-24 sm:pt-28 relative z-10">
-        {/* Header */}
-        <div className="border-b border-stone-300/80 bg-[#FAF8F5]/50 backdrop-blur-xs dark:border-white/[0.08] dark:bg-[#07080a]/50 py-8 sm:py-16 relative z-10">
-          <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl text-center space-y-3 sm:space-y-4">
-
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-display font-extrabold text-stone-900 dark:text-foreground tracking-[-0.02em] leading-[1.12]">
-              Transparent data pipeline.
-            </h1>
-
-            <p className="text-sm sm:text-base text-stone-600 dark:text-muted-foreground max-w-2xl mx-auto leading-relaxed font-sans">
-              From raw spreadsheet fields to verified audit reports. Every step, threshold, and calculation is recorded.
-            </p>
+    <div className="flex min-h-screen flex-col">
+      <Header />
+      <main id="main-content" tabIndex={-1} className="product-page flex-1" data-product-page="workflow">
+        <header className="product-masthead">
+          <div className="site-container product-masthead-inner">
+            <div>
+              <p className="page-eyebrow">How it works</p>
+              <h1 className="product-title">Follow the data from upload to report.</h1>
+              <p className="product-description">Explore what each stage does, the decisions you can review, and what the pipeline records for your audit.</p>
+              <a href="#pipeline" className="editorial-link mt-4">Explore the pipeline <ArrowDown aria-hidden="true" /></a>
+            </div>
+            <div className="product-surface p-5 sm:p-6">
+              <h2 className="text-base font-bold">Review before applying changes</h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">The issue ledger records the proposed fixes and the decisions you make before analysis continues.</p>
+              <Link className="editorial-link mt-2" to="/documentation#issue-dag">Read about the issue ledger <ArrowRight aria-hidden="true" /></Link>
+            </div>
           </div>
+        </header>
+
+        <section id="pipeline" aria-label="Pipeline stage explorer" className="site-container product-section grid items-start gap-6 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2.25fr)]">
+          <div>
+            <h2 className="section-title mb-4">Pipeline stages</h2>
+            <ol className="product-stage-list hidden lg:block">
+              {pipelineSteps.map(({ id, title, stepNum }, index) => (
+                <li key={id} className="border-b">
+                  <button type="button" aria-pressed={index === activeIndex} aria-controls="stage-detail"
+                    className="product-stage-trigger flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm font-semibold"
+                    onClick={() => setActiveIndex(index)}>
+                    <span className="shrink-0 font-mono text-xs text-brand">{stepNum}</span>
+                    <span>{title}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <label className="block text-sm font-semibold lg:hidden">
+              Select a stage
+              <select value={activeIndex} onChange={(event) => setActiveIndex(Number(event.target.value))}
+                className="mt-2 block h-11 w-full rounded-md border border-input bg-card px-3 text-sm">
+                {pipelineSteps.map(({ id, title, stepNum }, index) => (
+                  <option key={id} value={index}>{stepNum} · {title}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <article id="stage-detail" className="product-surface min-w-0 p-4 sm:p-6" aria-labelledby="stage-title">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-brand">
+              <span>Stage {activeIndex + 1} of {pipelineSteps.length}</span>
+              <span>{active.badge}</span>
+            </div>
+            <h3 className="mt-2 text-2xl font-bold tracking-tight" id="stage-title" aria-live="polite">{active.title}</h3>
+            <p key={active.id} className="product-description product-reveal mt-2 text-sm">{active.fullDesc}</p>
+
+            <dl className="my-5 border-y">
+              {active.specs.map(({ label, value }) => (
+                <div key={label} className="grid gap-1 border-b py-2.5 text-sm last:border-0 sm:grid-cols-2 sm:gap-3">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-semibold">{value}</dd>
+                </div>
+              ))}
+            </dl>
+
+            <details open className="border-b pb-4">
+              <summary className="min-h-8 cursor-pointer text-sm font-semibold">Implementation example <span className="ml-1 font-mono text-xs font-normal text-muted-foreground">{active.codeLanguage}</span></summary>
+              <pre className="product-code" tabIndex={0} aria-label="Implementation example"><code>{active.codeSnippet}</code></pre>
+            </details>
+            <details className="border-b py-3">
+              <summary className="min-h-7 cursor-pointer text-sm font-semibold">Example execution trace</summary>
+              <ol className="mt-2 list-inside list-disc space-y-2 break-words text-sm text-muted-foreground">
+                {active.reasoningLogs.map((entry) => <li key={entry}>{entry}</li>)}
+              </ol>
+            </details>
+
+            <div className="mt-5 flex flex-wrap justify-between gap-2">
+              <Button variant="outline" disabled={activeIndex === 0} onClick={() => setActiveIndex(activeIndex - 1)}>
+                <ChevronLeft aria-hidden="true" /> Previous
+              </Button>
+              <Button disabled={activeIndex === pipelineSteps.length - 1} onClick={() => setActiveIndex(activeIndex + 1)}>
+                Next stage <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
+          </article>
+        </section>
+
+        <div className="product-band">
+          <section className="site-container product-split product-section" aria-labelledby="safeguards">
+            <h2 id="safeguards" className="section-title">Pipeline safeguards</h2>
+            <div>
+              {invariants.map(({ title, description }) => (
+                <article className="product-record" key={title}>
+                  <h3 className="font-semibold">{title}</h3>
+                  <p>{description}</p>
+                </article>
+              ))}
+            </div>
+          </section>
         </div>
-
-        {/* Section 1: Interactive Pipeline Stage Explorer */}
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 max-w-7xl space-y-6 sm:space-y-8">
-
-          {/* Step Pill Selector Bar */}
-          <div className="flex overflow-x-auto gap-2 sm:gap-2.5 pb-2 scrollbar-none border-b border-stone-300 dark:border-border/60">
-            {pipelineSteps.map((step, idx) => {
-              const Icon = step.icon;
-              const isActive = idx === activeStepIndex;
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  onClick={() => setActiveStepIndex(idx)}
-                  className={`flex items-center gap-2.5 px-4 py-2.5 rounded-full font-mono text-xs transition-all duration-150 shrink-0 cursor-pointer border ${isActive
-                    ? "bg-[#800000] text-white border-[#800000] shadow-sm font-bold scale-[1.02] dark:bg-white dark:text-zinc-950 dark:border-white dark:shadow-[0_2px_14px_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,1)]"
-                    : "bg-[#FAF8F5] text-stone-700 hover:bg-[#EDE8DE] hover:text-stone-900 border-stone-300 dark:bg-[#0c0d12] dark:text-zinc-400 dark:hover:text-white dark:border-white/10 dark:hover:border-white/20"
-                    }`}
-                >
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isActive ? "bg-white/25 text-white dark:bg-black/10 dark:text-zinc-950" : "bg-stone-200 text-stone-700 dark:bg-white/10 dark:text-zinc-400"}`}>
-                    {step.stepNum}
-                  </span>
-                  <Icon className="h-4 w-4" />
-                  <span className="font-sans font-semibold text-xs whitespace-nowrap">{step.title}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Stage Deep-Dive Card */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-
-            {/* Left Column: Stage Details & Specs (Col 1-5) */}
-            <div className="lg:col-span-5 space-y-4">
-              <Card className="border border-stone-300 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12]/95 rounded-3xl p-6 sm:p-8 shadow-sm dark:shadow-tactile space-y-6 backdrop-blur-xl">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Badge variant="outline" className="text-[10px] font-mono font-bold bg-[#800000]/10 text-[#800000] border-[#800000]/25 dark:bg-primary/10 dark:text-primary dark:border-primary/20 uppercase tracking-wider">
-                      {activeStep.badge}
-                    </Badge>
-                    <span className="font-mono text-xs text-stone-600 dark:text-muted-foreground">
-                      Stage {activeStep.stepNum} of 05
-                    </span>
-                  </div>
-
-                  <h2 className="text-xl sm:text-2xl font-display font-bold text-stone-900 dark:text-foreground">
-                    {activeStep.title}
-                  </h2>
-
-                  <p className="text-xs sm:text-sm text-stone-600 dark:text-muted-foreground leading-relaxed font-sans">
-                    {activeStep.fullDesc}
-                  </p>
-                </div>
-
-                {/* Architecture Specifications */}
-                <div className="border-t border-stone-200 dark:border-border/60 pt-3 space-y-2 font-mono text-xs">
-                  <span className="text-[10px] text-stone-500 dark:text-muted-foreground uppercase tracking-wider font-bold block">
-                    Execution Parameters
-                  </span>
-                  {activeStep.specs.map((spec, sIdx) => (
-                    <div key={sIdx} className="flex justify-between items-center py-1 border-b border-stone-200 dark:border-border/40 last:border-b-0 text-[11px]">
-                      <span className="text-stone-600 dark:text-muted-foreground">{spec.label}:</span>
-                      <span className="font-semibold text-stone-900 dark:text-foreground">{spec.value}</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Stage Step Navigation Controls */}
-                <div className="flex items-center justify-between pt-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={activeStepIndex === 0}
-                    onClick={() => setActiveStepIndex(prev => Math.max(0, prev - 1))}
-                    className="rounded-xl font-mono text-xs gap-1.5 h-9"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" /> Previous
-                  </Button>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    disabled={activeStepIndex === pipelineSteps.length - 1}
-                    onClick={() => setActiveStepIndex(prev => Math.min(pipelineSteps.length - 1, prev + 1))}
-                    className="rounded-xl font-mono text-xs gap-1.5 h-9"
-                  >
-                    Next Stage <ChevronRight className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </Card>
-            </div>
-
-            {/* Right Column: Code & Reasoning Log Inspector (Col 6-12) */}
-            <div className="lg:col-span-7 space-y-4">
-
-              {/* Code Terminal Mock */}
-              <Card className="border border-stone-300 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#08090d] text-stone-900 dark:text-zinc-100 rounded-3xl shadow-sm dark:shadow-tactile overflow-hidden font-mono text-xs">
-                <CardHeader className="bg-stone-100/90 border-b border-stone-200 dark:bg-white/[0.02] dark:border-white/[0.08] px-5 py-3.5 flex flex-row items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Code2 className="h-3.5 w-3.5 text-stone-500 dark:text-zinc-400" />
-                    <span className="text-[11px] text-stone-800 dark:text-zinc-300 font-bold ml-0.5">
-                      {activeStep.codeLanguage === "json" ? "rag_payload.json" : "engine_pipeline.py"}
-                    </span>
-                  </div>
-                  <Badge variant="outline" className="text-[10px] bg-stone-200 text-stone-800 border-stone-300 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700 font-semibold">
-                    STAGE_{activeStep.stepNum}_EXEC
-                  </Badge>
-                </CardHeader>
-                <CardContent className="p-4 sm:p-5 overflow-x-auto bg-[#EDE8DE]/70 dark:bg-black/60">
-                  <pre className="text-[11px] sm:text-xs leading-relaxed text-stone-900 dark:text-slate-200 font-mono font-medium">
-                    <code>{activeStep.codeSnippet}</code>
-                  </pre>
-                </CardContent>
-              </Card>
-
-              {/* Reasoning Logs Terminal */}
-              <Card className="border border-stone-300 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12] rounded-2xl p-4 sm:p-5 shadow-sm dark:shadow-tactile space-y-2.5 font-mono text-xs">
-                <div className="flex items-center gap-2 text-stone-900 dark:text-foreground font-semibold border-b border-stone-200 dark:border-border/60 pb-2">
-                  <Terminal className="h-4 w-4 text-[#800000] dark:text-primary" />
-                  <span>Audit explanation logs</span>
-                </div>
-                <div className="space-y-1.5">
-                  {activeStep.reasoningLogs.map((log, lIdx) => (
-                    <div key={lIdx} className="flex items-start gap-2 text-stone-700 dark:text-muted-foreground text-[11px]">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <span className="text-stone-900 dark:text-foreground leading-relaxed">{log}</span>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-
-            </div>
-
-          </div>
-        </div>
-
-        {/* Section 2: Pipeline Invariants Guarantee */}
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 max-w-7xl">
-          <div className="border border-stone-300 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12]/95 rounded-3xl p-6 sm:p-10 shadow-sm dark:shadow-tactile space-y-8 backdrop-blur-xl">
-            <div className="text-center max-w-2xl mx-auto space-y-1.5">
-              <h2 className="text-xl sm:text-2xl font-display font-bold text-stone-900 dark:text-foreground tracking-[-0.015em]">
-                Architectural invariants and safety guarantees
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 dark:text-muted-foreground font-sans">
-                Every calculation in GetReport adheres to four engineering rules.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 font-mono text-xs">
-              <div className="p-4 rounded-xl bg-stone-100/90 border border-stone-200/90 dark:bg-white/[0.02] dark:border-white/5 space-y-2">
-                <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                <h3 className="font-bold text-stone-900 dark:text-foreground font-sans text-xs sm:text-sm">Zero Disk Storage</h3>
-                <p className="text-[11px] text-stone-600 dark:text-muted-foreground font-sans leading-relaxed">
-                  Dataframe records exist solely in RAM buffers and are wiped immediately upon session reset.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-stone-100/90 border border-stone-200/90 dark:bg-white/[0.02] dark:border-white/5 space-y-2">
-                <RefreshCw className="h-5 w-5 text-blue-700 dark:text-blue-400" />
-                <h3 className="font-bold text-stone-900 dark:text-foreground font-sans text-xs sm:text-sm">Deterministic Seeds</h3>
-                <p className="text-[11px] text-stone-600 dark:text-muted-foreground font-sans leading-relaxed">
-                  Statistical sample approximations use fixed random seeds to ensure reproducible audit scores.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-stone-100/90 border border-stone-200/90 dark:bg-white/[0.02] dark:border-white/5 space-y-2">
-                <Layers className="h-5 w-5 text-purple-700 dark:text-purple-400" />
-                <h3 className="font-bold text-stone-900 dark:text-foreground font-sans text-xs sm:text-sm">Reversible DAGs</h3>
-                <p className="text-[11px] text-stone-600 dark:text-muted-foreground font-sans leading-relaxed">
-                  Every Issue Ledger transformation records inverse operations so you can inspect raw vs remediated states.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-stone-100/90 border border-stone-200/90 dark:bg-white/[0.02] dark:border-white/5 space-y-2">
-                <Cpu className="h-5 w-5 text-amber-700 dark:text-amber-400" />
-                <h3 className="font-bold text-stone-900 dark:text-foreground font-sans text-xs sm:text-sm">Confidential RAG</h3>
-                <p className="text-[11px] text-stone-600 dark:text-muted-foreground font-sans leading-relaxed">
-                  LLMs receive only aggregated mathematical metrics (mean, count, VIF) and never raw patient/customer rows.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 3: Bottom CTA */}
-        <CtaBanner
-          title="Test the pipeline on your data"
-          description="Experience sub-50ms ingestion and automated confidence scoring right now."
-          buttonText="Open Data Workspace"
-          buttonLink="/workspace"
-        />
-
+        <CtaBanner title="Try the pipeline yourself" description="Upload a file or start with a sample in the workspace." />
       </main>
-
       <Footer />
     </div>
   );

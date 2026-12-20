@@ -10,6 +10,7 @@ Handles communication with Apache Superset:
 - Safe fallbacks when Superset is offline
 """
 
+import asyncio
 import logging
 import os
 import re
@@ -117,6 +118,7 @@ class SupersetService:
 
     def _sync_df_to_postgres(self, table_name: str, df: pl.DataFrame) -> bool:
         """Synchronously write Polars DataFrame into Superset PostgreSQL database."""
+        conn = None
         try:
             import psycopg2
             from psycopg2.extras import execute_batch
@@ -137,7 +139,8 @@ class SupersetService:
 
             # Prepare insert query
             placeholders = ", ".join(["%s"] * len(cols))
-            insert_sql = f'INSERT INTO public."{table_name}" ({", ".join([f"{c}" for c in cols])}) VALUES ({placeholders});'
+            quoted_columns = ", ".join(f'"{col}"' for col in cols)
+            insert_sql = f'INSERT INTO public."{table_name}" ({quoted_columns}) VALUES ({placeholders});'
 
             # Convert to rows in memory
             rows = df.iter_rows()
@@ -153,12 +156,14 @@ class SupersetService:
 
             conn.commit()
             cur.close()
-            conn.close()
             logger.info(f"Successfully synced {len(df)} rows into Superset PostgreSQL table: {table_name}")
             return True
         except Exception as e:
             logger.warning(f"Could not connect or write to Superset PostgreSQL ({e}). Dataset saved locally.")
             return False
+        finally:
+            if conn is not None:
+                conn.close()
 
     async def _resolve_superset_database_id(self, client: httpx.AsyncClient, headers: Dict[str, str]) -> int:
         """Discover matching Superset database connection ID dynamically instead of hardcoding."""
@@ -204,19 +209,20 @@ class SupersetService:
                     file_ref = job.result.get("cleaned_file_ref") or job.result.get("_file_ref")
                     if file_ref:
                         storage = get_storage_provider()
-                        file_path = storage.get_absolute_path(file_ref)
+                        file_path = await asyncio.to_thread(storage.get_absolute_path, file_ref)
 
             if not file_path:
                 from app.services.storage import get_storage_provider
                 storage = get_storage_provider()
                 cleaned_ref = f"cleaned_{task_id}.parquet"
-                abs_path = storage.get_absolute_path(cleaned_ref)
+                abs_path = await asyncio.to_thread(storage.get_absolute_path, cleaned_ref)
                 if os.path.exists(abs_path):
                     file_path = abs_path
 
             if file_path and os.path.exists(file_path):
                 try:
-                    df = pl.read_parquet(file_path) if file_path.endswith(".parquet") else pl.read_csv(file_path)
+                    reader = pl.read_parquet if file_path.endswith(".parquet") else pl.read_csv
+                    df = await asyncio.to_thread(reader, file_path)
                 except Exception as e:
                     logger.error(f"Failed to load dataset for sync: {e}")
                     return {"status": "error", "message": f"Could not read source dataset: {e}"}
@@ -230,8 +236,8 @@ class SupersetService:
         safe_task_id = re.sub(r"[^a-zA-Z0-9_]", "_", task_id)
         table_name = f"dataset_{safe_task_id[:16]}"
 
-        # Write to database
-        db_synced = self._sync_df_to_postgres(table_name, df)
+        # Write to database off the event loop
+        db_synced = await asyncio.to_thread(self._sync_df_to_postgres, table_name, df)
 
         # Check Superset API registration
         token = await self.get_admin_access_token()

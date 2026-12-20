@@ -81,8 +81,12 @@ def calculate_population_stability_index(
     base_clean = baseline_series.drop_nulls().cast(pl.Float64).to_numpy()
     target_clean = target_series.drop_nulls().cast(pl.Float64).to_numpy()
     
+    if not isinstance(n_bins, int) or isinstance(n_bins, bool) or n_bins < 2:
+        raise ValueError("n_bins must be an integer of at least two")
+    base_clean = base_clean[np.isfinite(base_clean)]
+    target_clean = target_clean[np.isfinite(target_clean)]
     if len(base_clean) < 10 or len(target_clean) < 10:
-        return {"psi": 0.0, "status": "insufficient_data"}
+        return {"psi": None, "status": "insufficient_data"}
         
     # Calculate quantile bin edges from baseline
     quantiles = np.linspace(0, 100, n_bins + 1)
@@ -90,7 +94,12 @@ def calculate_population_stability_index(
     bin_edges = np.unique(bin_edges) # Remove duplicates in constant regions
     
     if len(bin_edges) < 2:
-        return {"psi": 0.0, "status": "constant_distribution"}
+        mismatch = float(np.mean(target_clean != base_clean[0]))
+        return {
+            "psi": None if mismatch else 0.0,
+            "status": "constant_baseline_shift" if mismatch else "constant_distribution",
+            "fraction_changed": mismatch,
+        }
         
     # Bin edges include bounds [-inf, ..., +inf]
     bin_edges[0] = -np.inf

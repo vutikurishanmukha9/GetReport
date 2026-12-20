@@ -19,7 +19,7 @@ const SafeChartImage = memo(
 
     if (!src) return null;
 
-    return <img src={src} alt={alt} className={className} loading="lazy" />;
+    return <img src={src} alt={alt} className={`report-chart-image ${className ?? ""}`} loading="lazy" decoding="async" />;
   },
 );
 SafeChartImage.displayName = "SafeChartImage";
@@ -31,18 +31,18 @@ function CorrelationChartSection({ correlation }: { correlation: Charts["correla
   // SAFETY: correlation_heatmap union type is safely narrowed to narrative property or default copy
   const narrativeText =
     (correlation as { narrative?: string })?.narrative ??
-    "Pearson correlation matrix. Warm tones indicate strong positive interactions, while dark charcoal represents negative inverse correlations.";
+    "Pearson correlation matrix. Use the cell labels and the scale to read the direction and strength of each relationship.";
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-center border border-border/60 bg-background rounded-2xl p-3 sm:p-5 max-w-3xl mx-auto shadow-2xs">
+      <div className="flex justify-center border border-border/60 bg-background rounded-lg p-3 sm:p-5 max-w-3xl mx-auto">
         <SafeChartImage
           base64Src={imgSrc}
           alt="Correlation Heatmap"
           className="max-h-[380px] w-full object-contain rounded-xl"
         />
       </div>
-      <div className="bg-muted/20 border border-border/60 p-5 rounded-2xl max-w-3xl mx-auto space-y-2">
+      <div className="bg-muted/20 border border-border/60 p-5 rounded-lg max-w-3xl mx-auto space-y-2">
         <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary">
           Correlation Matrix Narrative
         </div>
@@ -72,7 +72,7 @@ function DistributionsChartSection({
             onClick={() => onSelectIndex(idx)}
             className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all shrink-0 ${
               activeDistIndex === idx
-                ? "bg-primary text-primary-foreground shadow-2xs"
+                ? "bg-primary text-primary-foreground"
                 : "bg-muted/50 hover:bg-muted text-muted-foreground"
             }`}
           >
@@ -81,7 +81,7 @@ function DistributionsChartSection({
         ))}
       </div>
 
-      <div className="flex justify-center border border-border/60 bg-background rounded-2xl p-4 sm:p-5 max-w-3xl mx-auto shadow-2xs">
+      <div className="flex justify-center border border-border/60 bg-background rounded-lg p-4 sm:p-5 max-w-3xl mx-auto">
         <SafeChartImage
           base64Src={current?.image ?? ""}
           alt={`Distribution for ${current?.column}`}
@@ -89,7 +89,7 @@ function DistributionsChartSection({
         />
       </div>
 
-      <div className="bg-muted/20 border border-border/60 p-5 rounded-2xl max-w-3xl mx-auto space-y-2">
+      <div className="bg-muted/20 border border-border/60 p-5 rounded-lg max-w-3xl mx-auto space-y-2">
         <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary">
           {current?.column} Distribution Analysis
         </div>
@@ -124,7 +124,7 @@ function CompositionChartSection({
               onClick={() => onSelectIndex(idx)}
               className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all shrink-0 ${
                 activeBarIndex === idx
-                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  ? "bg-primary text-primary-foreground"
                   : "bg-muted/50 hover:bg-muted text-muted-foreground"
               }`}
             >
@@ -137,7 +137,7 @@ function CompositionChartSection({
               onClick={() => onSelectIndex(-1)}
               className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all shrink-0 ${
                 activeBarIndex === -1
-                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  ? "bg-primary text-primary-foreground"
                   : "bg-muted/50 hover:bg-muted text-muted-foreground"
               }`}
             >
@@ -183,10 +183,10 @@ function ChartImagePanel({
 }) {
   return (
     <div className="space-y-6">
-      <div className="flex justify-center border border-border/60 bg-background rounded-2xl p-4 sm:p-5 max-w-3xl mx-auto shadow-2xs">
+      <div className="flex justify-center border border-border/60 bg-background rounded-lg p-4 sm:p-5 max-w-3xl mx-auto">
         <SafeChartImage base64Src={src} alt={alt} className="max-h-[340px] w-auto object-contain rounded-xl" />
       </div>
-      <div className="bg-muted/20 border border-border/60 p-5 rounded-2xl max-w-3xl mx-auto space-y-2">
+      <div className="bg-muted/20 border border-border/60 p-5 rounded-lg max-w-3xl mx-auto space-y-2">
         <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary">{title}</div>
         <p className="text-xs sm:text-sm text-foreground/80 leading-relaxed font-sans italic">{narrative}</p>
       </div>
@@ -218,7 +218,7 @@ function BivariateChartSection({
             onClick={() => onSelectIndex(idx)}
             className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all shrink-0 ${
               activeBoxIndex === idx
-                ? "bg-primary text-primary-foreground shadow-2xs"
+                ? "bg-primary text-primary-foreground"
                 : "bg-muted/50 hover:bg-muted text-muted-foreground"
             }`}
           >
@@ -231,7 +231,7 @@ function BivariateChartSection({
             onClick={() => onSelectIndex(-1)}
             className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
               activeBoxIndex === -1
-                ? "bg-primary text-primary-foreground shadow-2xs"
+                ? "bg-primary text-primary-foreground"
                 : "bg-muted/50 hover:bg-muted text-muted-foreground"
             }`}
           >
@@ -288,7 +288,7 @@ export function VisualChartsTab({
   }
 
   return (
-    <Card className="border border-border bg-card shadow-premium rounded-3xl overflow-hidden">
+    <Card className="border border-border bg-card rounded-lg overflow-hidden">
       <CardHeader className="border-b border-border bg-muted/10 pb-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -313,7 +313,7 @@ export function VisualChartsTab({
                 onClick={() => setActiveChartTab(t.id)}
                 className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold tracking-tight transition-all shrink-0 ${
                   isActive
-                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    ? "bg-primary text-primary-foreground"
                     : "bg-secondary/40 hover:bg-secondary text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -358,7 +358,7 @@ export function VisualChartsTab({
 
         {activeChartTab === "hiplot" && hiplotPayload && (
           <div className="space-y-4">
-            <div className="bg-muted/10 border border-border/80 rounded-2xl p-4">
+            <div className="bg-muted/10 border border-border/80 rounded-lg p-4">
               <HiPlotParallelCoordinates
                 payload={hiplotPayload}
                 onIsolateSelection={(selectedRows) => onIsolateSelection(selectedRows.length)}

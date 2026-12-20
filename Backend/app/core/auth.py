@@ -30,14 +30,21 @@ _stream_tickets: dict[str, float] = {}
 _ticket_lock = threading.Lock()
 _ticket_redis_client = None
 _ticket_redis_checked = False
+_ticket_redis_last_checked = 0.0
+_TICKET_REDIS_RETRY_COOLDOWN = 30.0
+_MAX_LOCAL_STREAM_TICKETS = 10000
 
 
 def _get_ticket_redis():
-    """Return a short-timeout Redis client for shared multi-worker stream tickets if configured."""
-    global _ticket_redis_client, _ticket_redis_checked
-    if _ticket_redis_checked:
+    """Return a short-timeout Redis client for shared multi-worker stream tickets with retry cooldown."""
+    global _ticket_redis_client, _ticket_redis_checked, _ticket_redis_last_checked
+    if _ticket_redis_client is not None:
         return _ticket_redis_client
+    now = time.monotonic()
+    if _ticket_redis_checked and (now - _ticket_redis_last_checked < _TICKET_REDIS_RETRY_COOLDOWN):
+        return None
     _ticket_redis_checked = True
+    _ticket_redis_last_checked = now
     if not settings.REDIS_URL:
         return None
     try:
@@ -75,10 +82,13 @@ def create_stream_ticket(ttl_seconds: int = 60) -> str:
             logger.debug("Redis setex failed for stream ticket, falling back locally: %s", err)
 
     with _ticket_lock:
-        # Clean expired tickets
+        # Clean expired tickets and enforce bounded capacity
         expired = [k for k, exp in _stream_tickets.items() if exp < now]
         for k in expired:
             _stream_tickets.pop(k, None)
+        while len(_stream_tickets) >= _MAX_LOCAL_STREAM_TICKETS:
+            oldest = next(iter(_stream_tickets))
+            _stream_tickets.pop(oldest, None)
         _stream_tickets[ticket] = now + ttl_seconds
     return ticket
 
@@ -226,14 +236,20 @@ def check_task_ownership(task_owner_id: str | None, caller_owner_id: str | None)
 def get_authenticated_owner_id(request: Request | WebSocket | None = None) -> str | None:
     """Return the caller principal for tenant boundary isolation.
 
-    If an explicit x-user-id or x-consumer-id header is provided, it is returned.
+    If an explicit non-empty x-user-id or x-consumer-id header is provided (when identity headers are trusted),
+    it is returned. Rejecting blank whitespace prevents accidental NULL-owner tasks.
     Otherwise, if API_KEY authentication is configured, returns 'api-key:shared'.
-    In local unauthenticated development without identity headers, returns None.
     """
-    if request is not None and hasattr(request, "headers"):
+    if (
+        request is not None
+        and hasattr(request, "headers")
+        and settings.trust_identity_headers
+    ):
         caller = request.headers.get("x-user-id") or request.headers.get("x-consumer-id")
-        if caller:
-            return caller.strip()
+        if caller is not None:
+            stripped = caller.strip()
+            if stripped:
+                return stripped
     if not settings.API_KEY:
         return None
     return "api-key:shared"

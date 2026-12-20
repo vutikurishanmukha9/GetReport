@@ -1,18 +1,14 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import { 
-  FileSpreadsheet, Gauge, ShieldCheck, Code2, Copy, 
-  Check, Layers, Database, Terminal, Search, CheckCircle2, 
-  ArrowRight
+  Copy, Check, Terminal, Search, CheckCircle2, ArrowRight
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { CtaBanner } from "@/components/CtaBanner";
-import { BackgroundGrid } from "@/components/BackgroundGrid";
 import { useToast } from "@/hooks/use-toast";
 
 interface EndpointSpec {
@@ -412,16 +408,18 @@ Content-Type: application/pdf | text/html | text/csv | application/vnd.openxmlfo
 ];
 
 const SECTIONS = [
-  { id: "supported-formats", title: "1. Ingestion & Formats", icon: FileSpreadsheet, tag: "IO" },
-  { id: "confidence-scoring", title: "2. Confidence Scoring", icon: Gauge, tag: "MATH" },
-  { id: "issue-dag", title: "3. Transformation DAG", icon: Layers, tag: "DAG" },
-  { id: "duckdb-sql", title: "4. DuckDB & BI Studio", icon: Database, tag: "OLAP" },
-  { id: "api-endpoints", title: "5. REST API Reference", icon: Code2, tag: "API" },
-  { id: "security", title: "6. Security & Sandboxing", icon: ShieldCheck, tag: "SEC" }
+  { id: "supported-formats", title: "Ingestion & Formats" },
+  { id: "confidence-scoring", title: "Confidence Scoring" },
+  { id: "issue-dag", title: "Transformation DAG" },
+  { id: "duckdb-sql", title: "DuckDB & BI Studio" },
+  { id: "api-endpoints", title: "REST API Reference" },
+  { id: "security", title: "Security & Sandboxing" }
 ];
 
 export const Documentation = () => {
   const { toast } = useToast();
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
   const [activeSection, setActiveSection] = useState<string>("supported-formats");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -455,239 +453,91 @@ export const Documentation = () => {
     return () => observer.disconnect();
   }, []);
 
-  const handleCopy = (text: string, identifier: string, label: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(identifier);
-    toast({ 
-      title: "Copied to Clipboard", 
-      description: `${label} copied successfully.` 
-    });
-    setTimeout(() => setCopiedKey(null), 2000);
+  const handleCopy = async (text: string, identifier: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      clearTimeout(copyTimer.current);
+      setCopiedKey(identifier);
+      toast({ title: "Copied", description: label + " copied to the clipboard." });
+      copyTimer.current = setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      toast({ title: "Copy unavailable", description: "Select and copy the example manually.", variant: "destructive" });
+    }
   };
 
   const filteredEndpoints = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     return API_ENDPOINTS.filter((ep) => {
       const matchesCategory = selectedCategory === "all" || ep.category === selectedCategory;
       const matchesSearch = 
-        ep.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        ep.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        ep.description.toLowerCase().includes(searchQuery.toLowerCase());
+        ep.path.toLowerCase().includes(query) ||
+        ep.title.toLowerCase().includes(query) ||
+        ep.description.toLowerCase().includes(query);
       return matchesCategory && matchesSearch;
     });
   }, [searchQuery, selectedCategory]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F2EB] text-stone-900 dark:bg-[#07080a] dark:text-slate-100 selection:bg-[#800000]/20 selection:text-[#800000] dark:selection:bg-white/20 dark:selection:text-white font-sans antialiased relative">
-      {/* Technical Background Grid & Film Grain */}
-      <BackgroundGrid patternId="docs-grid-blueprint" />
-      <Header onReset={() => {}} showReset={false} />
-
-      <main className="flex-1 pt-24 sm:pt-28 pb-20 relative z-10">
-        
-        {/* Hero Section: Machined Raycast/Linear Obsidian Aesthetic */}
-        <div className="relative border-b border-stone-300 dark:border-white/10 bg-radial from-stone-200/50 via-transparent to-transparent dark:from-white/[0.04] py-12 sm:py-16 overflow-hidden">
-          {/* Subtle Ambient Background Mesh */}
-          <div className="absolute inset-0 pointer-events-none opacity-40">
-            <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[720px] h-[340px] bg-gradient-to-b from-stone-300/40 via-transparent to-transparent dark:from-white/10 blur-3xl rounded-full" />
-          </div>
-
-          <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-6xl relative z-10 space-y-6 text-center">
-            
-            {/* Eyebrow Pill */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FAF8F5] border border-stone-300 shadow-xs dark:bg-white/[0.05] dark:border-white/10 backdrop-blur-md">
-              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-stone-800 dark:text-slate-300">
-                GetReport Technical Hub • Core v2.4.0
-              </span>
+    <div className="flex min-h-screen flex-col">
+      <Header />
+      <main id="main-content" tabIndex={-1} className="product-page flex-1" data-product-page="docs">
+        <header className="product-masthead">
+          <div className="site-container product-masthead-inner">
+            <div>
+              <p className="page-eyebrow">Documentation</p>
+              <h1 className="product-title">GetReport technical reference</h1>
+              <p className="product-description">Read how ingestion, confidence scores, transformations, and the analysis engines work. Find request and response examples in the REST API reference.</p>
             </div>
-
-            {/* Main Headline */}
-            <h1 className="text-3xl sm:text-5xl md:text-6xl font-sans font-extrabold tracking-[-0.03em] text-stone-900 dark:text-white leading-[1.08] max-w-4xl mx-auto">
-              Engine architecture &amp; <span className="text-stone-700 dark:text-slate-400">REST API specification.</span>
-            </h1>
-
-            {/* Subhead */}
-            <p className="text-sm sm:text-base md:text-lg text-stone-600 dark:text-slate-400 max-w-2xl mx-auto leading-relaxed font-sans font-normal">
-              Zero-copy Polars ingestion, in-process DuckDB OLAP execution, 4-pillar confidence mathematics, and headless endpoints for production data pipelines.
-            </p>
-
-            {/* Quick Action Ribbon */}
-            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-              <Button
-                asChild
-                variant="launch"
-                size="sm"
-                className="h-10 px-5 rounded-xl font-sans font-bold text-xs gap-2 group cursor-pointer"
-              >
-                <Link to="/workspace">
-                  <span>Interactive Workspace</span>
-                  <ArrowRight className="h-3.5 w-3.5 text-white dark:text-black transition-transform duration-200 group-hover:translate-x-0.5" />
-                </Link>
-              </Button>
-
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="h-10 px-4 rounded-xl border border-stone-300 bg-[#FAF8F5] text-stone-900 hover:bg-[#EDE8DE] hover:text-stone-950 font-semibold shadow-xs dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08] dark:hover:text-white transition-all text-xs font-mono gap-2"
-              >
-                <a href="#api-endpoints">
-                  <Terminal className="h-3.5 w-3.5 text-stone-700 dark:text-slate-400" />
-                  <span>Jump to REST Endpoints</span>
-                </a>
-              </Button>
-            </div>
-
-            {/* Quick Filter Search Bar */}
-            <div className="pt-4 max-w-xl mx-auto">
-              <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-500 dark:text-slate-400" />
-                <Input
-                  type="text"
-                  placeholder="Filter endpoints, SQL specs, or quality algorithms (e.g., 'parquet', 'duckdb', 'gx')..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-11 pl-10 pr-4 bg-[#FAF8F5] border border-stone-300 rounded-xl text-xs sm:text-sm text-stone-900 placeholder:text-stone-500 focus-visible:ring-1 focus-visible:ring-[#800000]/40 focus-visible:border-[#800000]/40 dark:bg-[#0c0d12]/90 dark:border-white/15 dark:text-slate-200 dark:placeholder:text-slate-500 dark:focus-visible:ring-white/40 dark:focus-visible:border-white/30 transition-all font-mono shadow-xs dark:shadow-inner"
-                />
-                {searchQuery && (
-                  <button
-                    onClick={() => setSearchQuery("")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-stone-500 hover:text-stone-900 px-1.5 py-0.5 rounded bg-stone-200/80 dark:text-slate-500 dark:hover:text-white dark:bg-white/5"
-                  >
-                    Clear
-                  </button>
-                )}
+            <div className="product-surface p-4 sm:p-5">
+              <label htmlFor="endpoint-search" className="text-sm font-semibold">Find an API endpoint</label>
+              <div className="relative mt-2">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input id="endpoint-search" type="search" placeholder="Search by name or path" value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)} className="h-11 pl-9" />
               </div>
-            </div>
-
-          </div>
-        </div>
-
-        {/* Main Content Grid: Sticky Sidebar + Structured Chapters */}
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-7xl pt-8 sm:pt-12">
-          
-          {/* Mobile Quick-Jump Horizontal Strip (< lg) */}
-          <div className="lg:hidden sticky top-16 z-30 bg-[#FAF8F5]/95 backdrop-blur-xl border-b border-stone-300 dark:bg-[#07080a]/95 dark:border-white/10 py-2.5 -mx-4 px-4 sm:-mx-6 sm:px-6 mb-6">
-            <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">
-              {SECTIONS.map(({ id, title, tag }) => {
-                const isSelected = activeSection === id;
-                return (
-                  <a
-                    key={id}
-                    href={`#${id}`}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-mono whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
-                      isSelected
-                        ? "bg-[#800000] text-white font-bold shadow-xs dark:bg-white dark:text-black"
-                        : "bg-[#FAF8F5] text-stone-700 hover:bg-stone-200 hover:text-stone-900 border border-stone-300 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white dark:border-white/5"
-                    }`}
-                  >
-                    <span className="text-[10px] font-bold opacity-60">[{tag}]</span>
-                    <span>{title.split(". ")[1] || title}</span>
-                  </a>
-                );
-              })}
+              <a href="#api-endpoints" className="editorial-link mt-2">Browse the API reference <ArrowRight aria-hidden="true" /></a>
             </div>
           </div>
+        </header>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
-            
-            {/* Desktop Left Sticky Navigation (4 Cols) */}
-            <div className="hidden lg:block lg:col-span-4">
-              <div className="sticky top-24 space-y-4">
-                
-                {/* Outer Double-Bezel Container */}
-                <div className="rounded-2xl p-1 bg-stone-200/80 border border-stone-300 shadow-sm dark:bg-white/[0.03] dark:border-white/10 dark:shadow-premium">
-                  <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] border border-stone-200/60 p-4 space-y-3 dark:bg-[#0c0d12] dark:border-transparent">
-                    
-                    <div className="flex items-center justify-between pb-2.5 border-b border-stone-200 dark:border-white/10">
-                      <span className="font-mono text-[11px] uppercase tracking-wider font-bold text-stone-600 dark:text-slate-400 flex items-center gap-2">
-                        <Terminal className="h-3.5 w-3.5 text-stone-700 dark:text-slate-300" />
-                        <span>Document Index</span>
-                      </span>
-                      <span className="text-[10px] font-mono text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200 dark:text-emerald-400 dark:bg-emerald-500/10 dark:border-emerald-500/20">
-                        Live Tracking
-                      </span>
-                    </div>
-
-                    <nav className="space-y-1">
-                      {SECTIONS.map(({ id, title, icon: NavIcon, tag }) => {
-                        const isCurrent = activeSection === id;
-                        return (
-                          <a
-                            key={id}
-                            href={`#${id}`}
-                            className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-mono transition-all duration-150 group ${
-                              isCurrent
-                                ? "bg-[#800000] text-white font-bold border border-[#800000] shadow-xs dark:bg-white/10 dark:text-white dark:border-white/15 dark:shadow-inner"
-                                : "text-stone-600 hover:text-stone-900 hover:bg-stone-200/60 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.04]"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <NavIcon className={`h-4 w-4 shrink-0 transition-colors ${
-                                isCurrent ? "text-white dark:text-emerald-400" : "text-stone-500 group-hover:text-stone-700 dark:text-slate-500 dark:group-hover:text-slate-300"
-                              }`} />
-                              <span>{title}</span>
-                            </div>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-                              isCurrent ? "bg-white/20 text-white dark:bg-white/15 dark:text-white" : "text-stone-500 group-hover:text-stone-700 dark:text-slate-600 dark:group-hover:text-slate-400"
-                            }`}>
-                              {tag}
-                            </span>
-                          </a>
-                        );
-                      })}
-                    </nav>
-
-                  </div>
-                </div>
-
-                {/* System Specs Snapshot Card */}
-                <div className="rounded-2xl p-1 bg-stone-200/80 border border-stone-300 dark:bg-white/[0.03] dark:border-white/10">
-                  <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] border border-stone-200/60 p-4 text-xs font-mono space-y-2 text-stone-600 dark:bg-[#0c0d12] dark:border-transparent dark:text-slate-400">
-                    <span className="font-bold text-stone-900 text-[11px] uppercase tracking-wider block pb-1 border-b border-stone-200 dark:text-white dark:border-white/10">
-                      Runtime Invariants
-                    </span>
-                    <div className="flex justify-between py-0.5">
-                      <span>OLAP Execution:</span>
-                      <span className="text-stone-800 dark:text-slate-200 font-semibold">DuckDB In-Process</span>
-                    </div>
-                    <div className="flex justify-between py-0.5">
-                      <span>Columnar Parser:</span>
-                      <span className="text-stone-800 dark:text-slate-200 font-semibold">Polars v1.x (SIMD)</span>
-                    </div>
-                    <div className="flex justify-between py-0.5">
-                      <span>Memory Sandboxing:</span>
-                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">0-Disk Ephemeral</span>
-                    </div>
-                    <div className="flex justify-between py-0.5">
-                      <span>Report Engine:</span>
-                      <span className="text-stone-800 dark:text-slate-200 font-semibold">WeasyPrint PDF</span>
-                    </div>
-                  </div>
-                </div>
-
+        <div className="site-container product-section grid items-start gap-7 lg:grid-cols-[14.5rem_minmax(0,1fr)] lg:gap-12">
+          <aside className="product-doc-sidebar space-y-5 lg:sticky">
+            <nav aria-labelledby="reference-index">
+              <h2 id="reference-index" className="mb-3 text-sm font-bold">On this page</h2>
+              <div className="product-index grid min-[360px]:grid-cols-2 lg:grid-cols-1">
+                {SECTIONS.map(({ id, title }) => (
+                  <a key={id} href={`#${id}`} aria-current={activeSection === id ? "location" : undefined}
+                    onClick={() => setActiveSection(id)}>{title}</a>
+                ))}
               </div>
-            </div>
+            </nav>
+            <details className="rounded-md border bg-secondary p-3">
+              <summary className="min-h-7 cursor-pointer text-sm font-semibold">Runtime invariants</summary>
+              <dl className="mt-2 space-y-2 text-xs">
+                <div><dt className="text-muted-foreground">OLAP execution</dt><dd>DuckDB in-process</dd></div>
+                <div><dt className="text-muted-foreground">Columnar parser</dt><dd>Polars v1.x (SIMD)</dd></div>
+                <div><dt className="text-muted-foreground">Memory sandboxing</dt><dd>Ephemeral storage</dd></div>
+                <div><dt className="text-muted-foreground">Report engine</dt><dd>WeasyPrint PDF</dd></div>
+              </dl>
+            </details>
+            <Link to="/workspace" className="editorial-link">Open workspace <ArrowRight aria-hidden="true" /></Link>
+          </aside>
 
-            {/* Right Main Content Stream (8 Cols) */}
-            <div className="lg:col-span-8 space-y-16">
-              
-              {/* SECTION 1: Supported File Formats */}
-              <section id="supported-formats" className="space-y-5 scroll-mt-28">
-                <div className="flex items-center gap-3 pb-3 border-b border-stone-300 dark:border-white/10">
-                  <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <FileSpreadsheet className="h-5 w-5" />
-                  </div>
+          <div className="docs-reference min-w-0 space-y-8 sm:space-y-12">
+              <section id="supported-formats" className="space-y-5 scroll-mt-4">
+                <div className="flex items-center gap-3 pb-3 border-b border-border">
+
                   <div>
-                    <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-                      1. Ingestion Engine &amp; Supported Formats
+                    <h2 className="section-title">
+                      Ingestion Engine &amp; Supported Formats
                     </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400 font-sans">
+                    <p className="text-xs sm:text-sm text-muted-foreground font-sans">
                       Hardware-accelerated binary streaming with automatic dialect resolution.
                     </p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="divide-y rounded-lg border bg-card">
                   {[
                     {
                       format: "CSV & TSV Streaming",
@@ -718,44 +568,28 @@ export const Documentation = () => {
                       memory: "Streaming backpressure buffer"
                     }
                   ].map((item) => (
-                    <div 
-                      key={item.format}
-                      className="rounded-2xl p-1 bg-stone-200/80 border border-stone-300 hover:border-stone-400 dark:bg-white/[0.03] dark:border-white/10 dark:hover:border-white/20 transition-all duration-200"
-                    >
-                      <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] border border-stone-200/60 p-4 sm:p-5 space-y-3 h-full flex flex-col justify-between dark:bg-[#0c0d12] dark:border-transparent">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-sans font-bold text-stone-900 dark:text-white">{item.format}</span>
-                            <Badge variant="outline" className="text-[10px] font-mono border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-white/10 dark:text-emerald-400 dark:bg-emerald-500/5">
-                              {item.engine}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-stone-600 dark:text-slate-400 leading-relaxed font-sans">
-                            {item.desc}
-                          </p>
-                        </div>
-
-                        <div className="pt-2 border-t border-stone-200 dark:border-white/5 grid grid-cols-2 gap-2 text-[11px] font-mono text-stone-600 dark:text-slate-400">
-                          <div>
-                            <span className="block text-[10px] text-stone-500 dark:text-slate-500 uppercase">Throughput</span>
-                            <span className="text-stone-900 dark:text-slate-200 font-semibold">{item.throughput}</span>
-                          </div>
-                          <div>
-                            <span className="block text-[10px] text-stone-500 dark:text-slate-500 uppercase">Footprint</span>
-                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{item.memory}</span>
-                          </div>
-                        </div>
+                    <article key={item.format} className="grid gap-3 p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+                      <div>
+                        <h3 className="text-sm font-bold">{item.format}</h3>
+                        <p className="mt-1 font-mono text-xs text-muted-foreground">{item.engine}</p>
                       </div>
-                    </div>
+                      <div>
+                        <p className="text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
+                        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                          <div><dt className="text-muted-foreground">Throughput</dt><dd className="mt-1 font-mono">{item.throughput}</dd></div>
+                          <div><dt className="text-muted-foreground">Footprint</dt><dd className="mt-1 font-mono">{item.memory}</dd></div>
+                        </dl>
+                      </div>
+                    </article>
                   ))}
                 </div>
 
                 {/* Example Ingestion Code Snippet */}
-                <div className="rounded-2xl p-1 bg-stone-200/80 border border-stone-300 dark:bg-white/[0.03] dark:border-white/10">
-                  <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] border border-stone-200/60 p-4 sm:p-5 space-y-3 font-mono text-xs dark:bg-[#0c0d12] dark:border-transparent">
-                    <div className="flex items-center justify-between text-stone-600 pb-2 border-b border-stone-200 dark:text-slate-400 dark:border-white/10">
-                      <span className="font-bold text-stone-900 dark:text-slate-200 flex items-center gap-2">
-                        <Terminal className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <div className="rounded-lg border bg-card">
+                  <div className="rounded-lg bg-card p-4 sm:p-5 space-y-3 font-mono text-xs dark:border-transparent">
+                    <div className="flex items-center justify-between text-muted-foreground pb-2 border-b border-border">
+                      <span className="font-bold text-foreground flex items-center gap-2">
+                        <Terminal className="h-3.5 w-3.5 text-success" />
                         <span>Polars Streaming Buffer Implementation</span>
                       </span>
                       <Button
@@ -771,14 +605,14 @@ df = pl.read_csv(
     truncate_ragged_lines=False,
     ignore_errors=False
 )
-print(f"Ingested {df.height} rows across {df.width} columns in 18ms")`, "snippet_ingest", "Code")}
-                        className="h-7 px-2 font-mono text-[11px] gap-1.5 text-stone-600 hover:text-stone-900 bg-stone-200/80 hover:bg-stone-300 border border-stone-300 dark:text-slate-400 dark:hover:text-white dark:bg-transparent dark:hover:bg-white/10 dark:border-transparent rounded"
+print(f"Ingested {df.height} rows across {df.width} columns")`, "snippet_ingest", "Code")}
+                        className="h-7 px-2 font-mono text-[11px] gap-1.5 text-muted-foreground hover:text-foreground bg-secondary hover:bg-accent border border-border dark:bg-transparent dark:border-transparent rounded"
                       >
-                        {copiedKey === "snippet_ingest" ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedKey === "snippet_ingest" ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
                         <span>{copiedKey === "snippet_ingest" ? "Copied" : "Copy"}</span>
                       </Button>
                     </div>
-                    <pre className="p-3 bg-[#EDE8DE] dark:bg-black/60 rounded-xl border border-stone-300 dark:border-white/5 text-stone-900 dark:text-slate-300 text-[11px] overflow-x-auto leading-relaxed shadow-inner">
+                    <pre className="product-code" tabIndex={0}>
                       <code>{`import polars as pl
 
 # Zero-copy memory-mapped ingestion with robust dialect detection
@@ -789,36 +623,34 @@ df = pl.read_csv(
     truncate_ragged_lines=False,
     ignore_errors=False
 )
-print(f"Ingested {df.height} rows across {df.width} columns in 18ms")`}</code>
+print(f"Ingested {df.height} rows across {df.width} columns")`}</code>
                     </pre>
                   </div>
                 </div>
               </section>
 
               {/* SECTION 2: Confidence Scoring Algorithm */}
-              <section id="confidence-scoring" className="space-y-5 scroll-mt-28">
-                <div className="flex items-center gap-3 pb-3 border-b border-stone-300 dark:border-white/10">
-                  <div className="h-10 w-10 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-700 dark:text-purple-400 flex items-center justify-center shrink-0">
-                    <Gauge className="h-5 w-5" />
-                  </div>
+              <section id="confidence-scoring" className="space-y-5 scroll-mt-4">
+                <div className="flex items-center gap-3 pb-3 border-b border-border">
+
                   <div>
-                    <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-                      2. Mathematical Confidence Scoring Engine
+                    <h2 className="section-title">
+                      Mathematical Confidence Scoring Engine
                     </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400 font-sans">
+                    <p className="text-xs sm:text-sm text-muted-foreground font-sans">
                       Formulation across 4 orthogonal data quality dimensions with letter-grade calibration.
                     </p>
                   </div>
                 </div>
 
                 {/* Mathematical Formula Card */}
-                <div className="rounded-2xl p-1 bg-stone-200/80 dark:bg-white/[0.03] border border-stone-300 dark:border-white/10">
-                  <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] dark:bg-[#0c0d12] p-5 sm:p-6 space-y-4">
-                    <div className="p-3.5 bg-emerald-50 dark:bg-black/60 rounded-xl border border-emerald-200 dark:border-white/10 font-mono text-xs sm:text-sm text-emerald-950 dark:text-emerald-400 shadow-inner font-semibold">
+                <div className="rounded-lg border bg-card">
+                  <div className="rounded-lg bg-card p-5 sm:p-6 space-y-4">
+                    <div className="p-3.5 bg-success/10 rounded-xl border border-success/40 font-mono text-xs sm:text-sm text-success font-semibold">
                       <code>Score = (Completeness × 0.35) + (Consistency × 0.25) + (Validity × 0.25) + (Stability × 0.15)</code>
                     </div>
 
-                    <p className="text-xs text-stone-600 dark:text-slate-400 font-sans leading-relaxed">
+                    <p className="text-xs text-muted-foreground font-sans leading-relaxed">
                       Every ingested column is assigned a score from 0.0 to 100.0 based on rigorous statistical heuristics. Weights strictly sum to 1.0, penalizing masking sentinels, format drift, and outlier dispersion.
                     </p>
 
@@ -850,46 +682,46 @@ print(f"Ingested {df.height} rows across {df.width} columns in 18ms")`}</code>
                           metric: "Dispersion & Drift Index"
                         }
                       ].map((pillar) => (
-                        <div key={pillar.title} className="p-3.5 rounded-xl bg-stone-100/90 border border-stone-200/90 space-y-1.5 dark:bg-white/[0.02] dark:border-white/5">
-                          <span className="font-mono text-xs font-bold text-stone-900 dark:text-white block">
+                        <div key={pillar.title} className="p-3.5 rounded-xl bg-muted border border-border space-y-1.5">
+                          <span className="font-mono text-xs font-bold text-foreground block">
                             {pillar.title}
                           </span>
-                          <p className="text-[11px] text-stone-600 dark:text-slate-400 font-sans leading-relaxed">
+                          <p className="text-[11px] text-muted-foreground font-sans leading-relaxed">
                             {pillar.desc}
                           </p>
                           <div className="pt-1">
-                            <span className="text-[10px] font-mono text-stone-500 uppercase">Audit Target: </span>
-                            <span className="text-[10px] font-mono text-stone-800 dark:text-slate-300">{pillar.metric}</span>
+                            <span className="text-[10px] font-mono text-muted-foreground uppercase">Audit Target: </span>
+                            <span className="text-[10px] font-mono text-foreground">{pillar.metric}</span>
                           </div>
                         </div>
                       ))}
                     </div>
 
                     {/* Grade Threshold Calibration */}
-                    <div className="pt-3 border-t border-stone-200 dark:border-white/10">
-                      <span className="text-xs font-mono font-bold text-stone-700 dark:text-slate-300 block mb-2 uppercase tracking-wider">
+                    <div className="pt-3 border-t border-border">
+                      <span className="text-xs font-mono font-bold text-foreground block mb-2 uppercase tracking-wider">
                         Confidence Letter Grade Scale
                       </span>
-                      <div className="grid grid-cols-5 gap-2 text-center font-mono text-xs">
-                        <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/20 dark:text-emerald-400">
+                      <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-5 font-mono text-xs">
+                        <div className="p-2 rounded-lg bg-success/10 border border-success/40 text-success dark:bg-success/10">
                           <span className="font-bold text-sm block">A</span>
-                          <span className="text-[10px] text-stone-600 dark:text-slate-400">90 - 100%</span>
+                          <span className="text-[10px] text-muted-foreground">90 - 100%</span>
                         </div>
-                        <div className="p-2 rounded-lg bg-blue-50 border border-blue-300 text-blue-900 dark:bg-blue-500/10 dark:border-blue-500/20 dark:text-blue-400">
+                        <div className="p-2 rounded-lg bg-brand/10 border border-brand/40 text-brand">
                           <span className="font-bold text-sm block">B</span>
-                          <span className="text-[10px] text-stone-600 dark:text-slate-400">80 - 89%</span>
+                          <span className="text-[10px] text-muted-foreground">80 - 89%</span>
                         </div>
-                        <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/20 dark:text-amber-400">
+                        <div className="p-2 rounded-lg bg-warning/10 border border-warning/40 text-warning dark:bg-warning/10">
                           <span className="font-bold text-sm block">C</span>
-                          <span className="text-[10px] text-stone-600 dark:text-slate-400">70 - 79%</span>
+                          <span className="text-[10px] text-muted-foreground">70 - 79%</span>
                         </div>
-                        <div className="p-2 rounded-lg bg-orange-50 border border-orange-300 text-orange-900 dark:bg-orange-500/10 dark:border-orange-500/20 dark:text-orange-400">
+                        <div className="p-2 rounded-lg bg-warning/10 border border-warning/40 text-warning dark:bg-warning/10">
                           <span className="font-bold text-sm block">D</span>
-                          <span className="text-[10px] text-stone-600 dark:text-slate-400">60 - 69%</span>
+                          <span className="text-[10px] text-muted-foreground">60 - 69%</span>
                         </div>
-                        <div className="p-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 dark:bg-rose-500/10 dark:border-rose-500/20 dark:text-rose-400">
+                        <div className="p-2 rounded-lg bg-destructive/10 border border-destructive/40 text-destructive dark:bg-destructive/10">
                           <span className="font-bold text-sm block">F</span>
-                          <span className="text-[10px] text-stone-600 dark:text-slate-400">&lt; 60%</span>
+                          <span className="text-[10px] text-muted-foreground">&lt; 60%</span>
                         </div>
                       </div>
                     </div>
@@ -899,16 +731,14 @@ print(f"Ingested {df.height} rows across {df.width} columns in 18ms")`}</code>
               </section>
 
               {/* SECTION 3: Transformation DAG & Issue Ledger */}
-              <section id="issue-dag" className="space-y-5 scroll-mt-28">
-                <div className="flex items-center gap-3 pb-3 border-b border-stone-300 dark:border-white/10">
-                  <div className="h-10 w-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-400 flex items-center justify-center shrink-0">
-                    <Layers className="h-5 w-5" />
-                  </div>
+              <section id="issue-dag" className="space-y-5 scroll-mt-4">
+                <div className="flex items-center gap-3 pb-3 border-b border-border">
+
                   <div>
-                    <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-                      3. Issue Ledger &amp; Remediation Transformation DAG
+                    <h2 className="section-title">
+                      Issue Ledger &amp; Remediation Transformation DAG
                     </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400 font-sans">
+                    <p className="text-xs sm:text-sm text-muted-foreground font-sans">
                       Automated audit with human-in-the-loop decision locking across 9 structural categories.
                     </p>
                   </div>
@@ -926,66 +756,64 @@ print(f"Ingested {df.height} rows across {df.width} columns in 18ms")`}</code>
                     { name: "Whitespace Padding", fix: "Trim leading/trailing Unicode spaces", code: "pl.col('txt').str.strip_chars()" },
                     { name: "Inconsistent Casing", fix: "Standardize titlecase or lowercase", code: "pl.col('cat').str.to_lowercase()" }
                   ].map((issue) => (
-                    <div key={issue.name} className="p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-300 space-y-1.5 hover:border-stone-400 shadow-xs dark:bg-white/[0.02] dark:border-white/5 dark:hover:border-white/15 dark:shadow-none transition-all">
+                    <div key={issue.name} className="p-3.5 rounded-xl bg-card border border-border space-y-1.5 hover:border-border transition-all">
                       <div className="flex items-center gap-1.5">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span className="font-bold text-stone-900 dark:text-white text-xs font-sans">{issue.name}</span>
+                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
+                        <span className="font-bold text-foreground text-xs font-sans">{issue.name}</span>
                       </div>
-                      <p className="text-[11px] text-stone-600 dark:text-slate-400 font-sans leading-tight">{issue.fix}</p>
-                      <code className="text-[10px] font-mono text-stone-500 dark:text-slate-500 block truncate pt-1">{issue.code}</code>
+                      <p className="text-[11px] text-muted-foreground font-sans leading-tight">{issue.fix}</p>
+                      <code className="text-[10px] font-mono text-muted-foreground block truncate pt-1">{issue.code}</code>
                     </div>
                   ))}
                 </div>
               </section>
 
               {/* SECTION 4: DuckDB In-Process SQL Lab & BI Studio */}
-              <section id="duckdb-sql" className="space-y-5 scroll-mt-28">
-                <div className="flex items-center gap-3 pb-3 border-b border-stone-300 dark:border-white/10">
-                  <div className="h-10 w-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-                    <Database className="h-5 w-5" />
-                  </div>
+              <section id="duckdb-sql" className="space-y-5 scroll-mt-4">
+                <div className="flex items-center gap-3 pb-3 border-b border-border">
+
                   <div>
-                    <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-                      4. In-Process DuckDB SQL Lab &amp; BI Studio
+                    <h2 className="section-title">
+                      In-Process DuckDB SQL Lab &amp; BI Studio
                     </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400 font-sans">
+                    <p className="text-xs sm:text-sm text-muted-foreground font-sans">
                       Sub-millisecond analytical query execution with zero container disk writes.
                     </p>
                   </div>
                 </div>
 
-                <div className="rounded-2xl p-1 bg-stone-200/80 border border-stone-300 dark:bg-white/[0.03] dark:border-white/10">
-                  <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] border border-stone-200/60 p-5 sm:p-6 space-y-4 text-xs font-mono dark:bg-[#0c0d12] dark:border-transparent">
-                    
+                <div className="rounded-lg border bg-card">
+                  <div className="rounded-lg bg-card p-5 sm:p-6 space-y-4 text-xs font-mono dark:border-transparent">
+
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <span className="font-bold text-stone-900 font-sans text-sm block dark:text-white">
+                        <span className="font-bold text-foreground font-sans text-sm block">
                           Engine Invariants &amp; Security
                         </span>
-                        <ul className="space-y-1.5 text-stone-600 font-sans text-xs dark:text-slate-400">
+                        <ul className="space-y-1.5 text-muted-foreground font-sans text-xs">
                           <li className="flex items-start gap-2">
-                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                            <Check className="h-3.5 w-3.5 text-success shrink-0 mt-0.5" />
                             <span><strong>Zero-Copy Parquet:</strong> Uses Apache Arrow memory tables to query datasets without serializing to disk.</span>
                           </li>
                           <li className="flex items-start gap-2">
-                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                            <Check className="h-3.5 w-3.5 text-success shrink-0 mt-0.5" />
                             <span><strong>C++ Engine Sandbox:</strong> Sets <code>enable_external_access = false</code> to block filesystem access.</span>
                           </li>
                           <li className="flex items-start gap-2">
-                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                            <Check className="h-3.5 w-3.5 text-success shrink-0 mt-0.5" />
                             <span><strong>Strict Read-Only:</strong> Blocks DDL, DML, statement chaining, and dangerous table functions.</span>
                           </li>
                         </ul>
                       </div>
 
                       <div className="space-y-2">
-                        <span className="font-bold text-stone-900 font-sans text-sm block dark:text-white">
+                        <span className="font-bold text-foreground font-sans text-sm block">
                           Jinja Parameter Binding
                         </span>
-                        <p className="text-stone-600 font-sans text-xs leading-relaxed dark:text-slate-400">
+                        <p className="text-muted-foreground font-sans text-xs leading-relaxed">
                           Safe mustache parameter replacement (<code>{'{{ param_name }}'}</code>) transforms template placeholders into positional SQL parameters to prevent SQL injection.
                         </p>
-                        <div className="p-2.5 bg-stone-100 dark:bg-black/60 rounded-xl border border-stone-300 dark:border-white/5 text-[11px] text-stone-800 dark:text-slate-300">
+                        <div className="p-2.5 bg-muted rounded-xl border border-border text-[11px] text-foreground">
                           <code>SELECT * FROM dataset WHERE department = &#123;&#123; dept &#125;&#125;</code>
                         </div>
                       </div>
@@ -995,207 +823,89 @@ print(f"Ingested {df.height} rows across {df.width} columns in 18ms")`}</code>
                 </div>
               </section>
 
-              {/* SECTION 5: REST API Endpoint Specifications */}
-              <section id="api-endpoints" className="space-y-5 scroll-mt-28">
-                <div className="flex items-center justify-between pb-3 border-b border-stone-300 dark:border-white/10">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-700 dark:text-purple-400 flex items-center justify-center shrink-0">
-                      <Code2 className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-                        5. Headless REST API Endpoint Specifications
-                      </h2>
-                      <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400 font-sans">
-                        Production JSON &amp; SSE endpoints for programmatic auditing and CI/CD pipelines.
-                      </p>
-                    </div>
-                  </div>
-                </div>
 
-                {/* Category Filter Pills */}
-                <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">
-                  {[
-                    { id: "all", label: "All Endpoints" },
-                    { id: "ingestion", label: "Ingestion" },
-                    { id: "audit", label: "Report Audit" },
-                    { id: "duckdb", label: "DuckDB SQL" },
-                    { id: "analytics", label: "BI Explore" },
-                    { id: "companion", label: "RAG Stream" },
-                    { id: "export", label: "Exports" }
-                  ].map((cat) => (
-                    <button
-                      key={cat.id}
-                      onClick={() => setSelectedCategory(cat.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-all cursor-pointer whitespace-nowrap ${
-                        selectedCategory === cat.id
-                          ? "bg-[#800000] text-white font-bold shadow-xs border border-[#800000] dark:bg-white dark:text-black dark:border-white"
-                          : "bg-[#FAF8F5] text-stone-700 hover:bg-stone-200 hover:text-stone-900 border border-stone-300 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08] dark:border-white/5"
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
 
-                {/* Endpoints List */}
-                <div className="space-y-6">
-                  {filteredEndpoints.map((ep) => (
-                    <div
-                      key={ep.id}
-                      className="rounded-2xl p-1 bg-stone-200/80 border border-stone-300 hover:border-stone-400 dark:bg-white/[0.03] dark:border-white/10 dark:hover:border-white/20 transition-all duration-200 shadow-sm dark:shadow-premium"
-                    >
-                      <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] border border-stone-200/60 overflow-hidden dark:bg-[#0c0d12] dark:border-transparent">
-                        
-                        {/* Endpoint Header Bar */}
-                        <div className="p-4 sm:p-5 border-b border-stone-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 bg-stone-100/70 dark:bg-white/[0.02]">
-                          <div className="flex items-center gap-3">
-                            <Badge 
-                              className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-md ${
-                                ep.method === "POST"
-                                  ? "bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-400 dark:border-emerald-500/30"
-                                  : ep.method === "GET"
-                                  ? "bg-blue-100 text-blue-900 border border-blue-300 dark:bg-blue-500/20 dark:text-blue-400 dark:border-blue-500/30"
-                                  : "bg-rose-100 text-rose-900 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-400 dark:border-rose-500/30"
-                              }`}
-                            >
-                              {ep.method}
-                            </Badge>
-                            <span className="font-mono text-xs sm:text-sm font-bold text-stone-900 dark:text-white">
-                              {ep.path}
-                            </span>
-                          </div>
-
-                          <span className="text-[11px] font-mono text-stone-500 dark:text-slate-500 uppercase tracking-wider">
-                            {ep.category}
-                          </span>
-                        </div>
-
-                        {/* Endpoint Content Body */}
-                        <div className="p-4 sm:p-6 space-y-4">
-                          <div>
-                            <h3 className="text-sm font-sans font-bold text-stone-900 dark:text-white mb-1">
-                              {ep.title}
-                            </h3>
-                            <p className="text-xs text-stone-600 dark:text-slate-400 font-sans leading-relaxed">
-                              {ep.description}
-                            </p>
-                          </div>
-
-                          {/* Interactive Language & Snippet Tabs */}
-                          <Tabs defaultValue="curl" className="w-full">
-                            <div className="flex items-center justify-between pb-2">
-                              <TabsList className="bg-stone-200/90 border border-stone-300 dark:bg-black/40 dark:border-white/10 p-0.5 h-8 rounded-lg">
-                                <TabsTrigger value="curl" className="text-[11px] font-mono h-7 px-2.5 text-stone-700 dark:text-slate-300 data-[state=active]:bg-[#800000] data-[state=active]:text-white dark:data-[state=active]:bg-white/10 dark:data-[state=active]:text-white">
-                                  cURL
-                                </TabsTrigger>
-                                <TabsTrigger value="python" className="text-[11px] font-mono h-7 px-2.5 text-stone-700 dark:text-slate-300 data-[state=active]:bg-[#800000] data-[state=active]:text-white dark:data-[state=active]:bg-white/10 dark:data-[state=active]:text-white">
-                                  Python
-                                </TabsTrigger>
-                                <TabsTrigger value="ts" className="text-[11px] font-mono h-7 px-2.5 text-stone-700 dark:text-slate-300 data-[state=active]:bg-[#800000] data-[state=active]:text-white dark:data-[state=active]:bg-white/10 dark:data-[state=active]:text-white">
-                                  TypeScript
-                                </TabsTrigger>
-                                <TabsTrigger value="response" className="text-[11px] font-mono h-7 px-2.5 text-stone-700 dark:text-slate-300 data-[state=active]:bg-[#800000] data-[state=active]:text-white dark:data-[state=active]:bg-white/10 dark:data-[state=active]:text-white">
-                                  JSON Schema
-                                </TabsTrigger>
-                              </TabsList>
-                            </div>
-
-                            <TabsContent value="curl" className="m-0 relative">
-                              <div className="absolute right-3 top-3 z-10">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleCopy(ep.curlExample, `${ep.id}_curl`, "cURL Command")}
-                                  className="h-7 px-2 font-mono text-[10px] gap-1 text-stone-600 hover:text-stone-900 bg-stone-200/80 hover:bg-stone-300 border border-stone-300 dark:text-slate-400 dark:hover:text-white dark:bg-white/5 dark:hover:bg-white/10 dark:border-transparent rounded"
-                                >
-                                  {copiedKey === `${ep.id}_curl` ? <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                                  <span>{copiedKey === `${ep.id}_curl` ? "Copied" : "Copy"}</span>
-                                </Button>
-                              </div>
-                              <pre className="p-4 bg-[#EDE8DE] dark:bg-black/80 rounded-xl border border-stone-300 dark:border-white/5 text-[11px] font-mono text-stone-900 dark:text-slate-300 overflow-x-auto leading-relaxed shadow-inner">
-                                <code>{ep.curlExample}</code>
-                              </pre>
-                            </TabsContent>
-
-                            <TabsContent value="python" className="m-0 relative">
-                              <div className="absolute right-3 top-3 z-10">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleCopy(ep.pythonExample, `${ep.id}_py`, "Python Snippet")}
-                                  className="h-7 px-2 font-mono text-[10px] gap-1 text-stone-600 hover:text-stone-900 bg-stone-200/80 hover:bg-stone-300 border border-stone-300 dark:text-slate-400 dark:hover:text-white dark:bg-white/5 dark:hover:bg-white/10 dark:border-transparent rounded"
-                                >
-                                  {copiedKey === `${ep.id}_py` ? <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                                  <span>{copiedKey === `${ep.id}_py` ? "Copied" : "Copy"}</span>
-                                </Button>
-                              </div>
-                              <pre className="p-4 bg-[#EDE8DE] dark:bg-black/80 rounded-xl border border-stone-300 dark:border-white/5 text-[11px] font-mono text-emerald-900 dark:text-emerald-300 overflow-x-auto leading-relaxed shadow-inner font-medium">
-                                <code>{ep.pythonExample}</code>
-                              </pre>
-                            </TabsContent>
-
-                            <TabsContent value="ts" className="m-0 relative">
-                              <div className="absolute right-3 top-3 z-10">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleCopy(ep.tsExample, `${ep.id}_ts`, "TypeScript Snippet")}
-                                  className="h-7 px-2 font-mono text-[10px] gap-1 text-stone-600 hover:text-stone-900 bg-stone-200/80 hover:bg-stone-300 border border-stone-300 dark:text-slate-400 dark:hover:text-white dark:bg-white/5 dark:hover:bg-white/10 dark:border-transparent rounded"
-                                >
-                                  {copiedKey === `${ep.id}_ts` ? <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                                  <span>{copiedKey === `${ep.id}_ts` ? "Copied" : "Copy"}</span>
-                                </Button>
-                              </div>
-                              <pre className="p-4 bg-[#EDE8DE] dark:bg-black/80 rounded-xl border border-stone-300 dark:border-white/5 text-[11px] font-mono text-blue-900 dark:text-blue-300 overflow-x-auto leading-relaxed shadow-inner font-medium">
-                                <code>{ep.tsExample}</code>
-                              </pre>
-                            </TabsContent>
-
-                            <TabsContent value="response" className="m-0 relative">
-                              <div className="absolute right-3 top-3 z-10">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleCopy(ep.responseBody, `${ep.id}_resp`, "Response JSON")}
-                                  className="h-7 px-2 font-mono text-[10px] gap-1 text-stone-600 hover:text-stone-900 bg-stone-200/80 hover:bg-stone-300 border border-stone-300 dark:text-slate-400 dark:hover:text-white dark:bg-white/5 dark:hover:bg-white/10 dark:border-transparent rounded"
-                                >
-                                  {copiedKey === `${ep.id}_resp` ? <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                                  <span>{copiedKey === `${ep.id}_resp` ? "Copied" : "Copy"}</span>
-                                </Button>
-                              </div>
-                              <pre className="p-4 bg-[#EDE8DE] dark:bg-black/80 rounded-xl border border-stone-300 dark:border-white/5 text-[11px] font-mono text-amber-900 dark:text-amber-300 overflow-x-auto leading-relaxed shadow-inner font-medium">
-                                <code>{ep.responseBody}</code>
-                              </pre>
-                            </TabsContent>
-                          </Tabs>
-
-                        </div>
-
+            <section id="api-endpoints" className="scroll-mt-4 space-y-4" aria-labelledby="endpoint-heading">
+              <header className="border-b pb-3">
+                <h2 id="endpoint-heading" className="section-title">REST API reference</h2>
+                <p className="mt-2 text-sm text-muted-foreground">JSON and server-sent event endpoints for programmatic audits.</p>
+              </header>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Endpoint category">
+                {[
+                  ["all", "All endpoints"], ["ingestion", "Ingestion"], ["audit", "Report audit"],
+                  ["duckdb", "DuckDB SQL"], ["analytics", "BI explore"], ["companion", "RAG stream"], ["export", "Exports"],
+                ].map(([id, label]) => (
+                  <button type="button" className="product-filter" key={id} aria-pressed={selectedCategory === id}
+                    onClick={() => setSelectedCategory(id)}>{label}</button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <p className="text-muted-foreground" role="status">{filteredEndpoints.length} {filteredEndpoints.length === 1 ? "endpoint" : "endpoints"}</p>
+                {(searchQuery || selectedCategory !== "all") && (
+                  <button type="button" className="editorial-link" onClick={() => { setSearchQuery(""); setSelectedCategory("all"); }}>Clear filters</button>
+                )}
+              </div>
+              {filteredEndpoints.length === 0 && <p className="rounded-md border bg-card p-4 text-sm">No endpoints match your search. Try a different name, path, or category.</p>}
+              <div className="border-t">
+                {filteredEndpoints.map((ep) => {
+                  const snippets = [
+                    { id: "curl", label: "cURL", content: ep.curlExample },
+                    { id: "python", label: "Python", content: ep.pythonExample },
+                    { id: "ts", label: "TypeScript", content: ep.tsExample },
+                    { id: "response", label: "JSON Schema", content: ep.responseBody },
+                  ];
+                  return (
+                    <details key={ep.id} className="product-endpoint border-b">
+                      <summary className="cursor-pointer py-3.5">
+                        <span className="inline-flex max-w-[calc(100%-1.25rem)] flex-wrap items-baseline gap-x-2 gap-y-1 align-middle">
+                          <span className="font-mono text-xs font-bold text-brand">{ep.method}</span>
+                          <code className="break-all text-xs font-semibold sm:text-sm">{ep.path}</code>
+                          <span className="text-xs text-muted-foreground">{ep.title}</span>
+                        </span>
+                      </summary>
+                      <div className="min-w-0 space-y-3 pb-4">
+                        <p className="text-sm leading-relaxed text-muted-foreground">{ep.description}</p>
+                        <Tabs defaultValue="curl" className="product-tabs min-w-0">
+                          <TabsList aria-label={`${ep.title} examples`} className="flex h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
+                            {snippets.map(({ id, label }) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
+                          </TabsList>
+                          {snippets.map(({ id, label, content }) => {
+                            const key = `${ep.id}:${id}`;
+                            return (
+                              <TabsContent key={id} value={id} className="rounded-lg border bg-secondary">
+                                <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground">
+                                  <span>{label}</span>
+                                  <Button variant="ghost" size="sm" onClick={() => void handleCopy(content, key, label)}>
+                                    {copiedKey === key ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                                    {copiedKey === key ? "Copied" : "Copy"}
+                                  </Button>
+                                </div>
+                                <pre className="product-code rounded-none border-0" tabIndex={0} aria-label={`${label} example`}><code>{content}</code></pre>
+                              </TabsContent>
+                            );
+                          })}
+                        </Tabs>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
+                    </details>
+                  );
+                })}
+              </div>
+            </section>
+              <section id="security" className="space-y-5 scroll-mt-4">
+                <div className="flex items-center gap-3 pb-3 border-b border-border">
 
-              {/* SECTION 6: Architecture Specs & Security Invariants */}
-              <section id="security" className="space-y-5 scroll-mt-28">
-                <div className="flex items-center gap-3 pb-3 border-b border-stone-300 dark:border-white/10">
-                  <div className="h-10 w-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 flex items-center justify-center shrink-0">
-                    <ShieldCheck className="h-5 w-5" />
-                  </div>
                   <div>
-                    <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-                      6. Architecture Invariants &amp; Security Compliance
+                    <h2 className="section-title">
+                      Architecture Invariants &amp; Security Compliance
                     </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400 font-sans">
+                    <p className="text-xs sm:text-sm text-muted-foreground font-sans">
                       Zero-retention ephemeral execution, AST dunder isolation, and privacy boundaries.
                     </p>
                   </div>
                 </div>
 
-                <div className="rounded-2xl p-1 bg-stone-200/80 border border-stone-300 dark:bg-white/[0.03] dark:border-white/10">
-                  <div className="rounded-[calc(1rem-2px)] bg-[#FAF8F5] border border-stone-200/60 overflow-hidden divide-y divide-stone-200 text-xs font-mono dark:bg-[#0c0d12] dark:border-transparent dark:divide-white/5">
+                <div className="rounded-lg border bg-card">
+                  <div className="rounded-lg bg-card overflow-hidden divide-y divide-border text-xs font-mono dark:border-transparent">
                     {[
                       { param: "Storage Architecture", detail: "100% In-Memory RAM Buffers. Zero bytes persisted to permanent disk drives." },
                       { param: "Session Lifetime", detail: "Automatic garbage collection and memory un-registration after 60 minutes of inactivity." },
@@ -1206,27 +916,18 @@ print(f"Ingested {df.height} rows across {df.width} columns in 18ms")`}</code>
                       { param: "Rate Limiting", detail: "Token-bucket sliding window: 60 uploads/minute per source IP address with 429 throttling." },
                       { param: "LLM Privacy Boundary", detail: "Raw data records strictly excluded from external prompts. Only statistical schemas are analyzed." }
                     ].map((row) => (
-                      <div key={row.param} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 hover:bg-stone-100/60 dark:hover:bg-white/[0.02] transition-colors">
-                        <span className="font-bold text-stone-900 font-sans text-xs dark:text-white">{row.param}:</span>
-                        <span className="text-stone-600 text-[11px] sm:text-right max-w-md dark:text-slate-400">{row.detail}</span>
+                      <div key={row.param} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 hover:bg-accent transition-colors">
+                        <span className="font-bold text-foreground font-sans text-xs">{row.param}:</span>
+                        <span className="text-muted-foreground text-[11px] sm:text-right max-w-md">{row.detail}</span>
                       </div>
                     ))}
                   </div>
                 </div>
               </section>
-
-            </div>
-
           </div>
         </div>
-
-        {/* Bottom CTA Banner */}
-        <div className="mt-20">
-          <CtaBanner />
-        </div>
-
+        <CtaBanner title="Put the reference into practice" description="Start an audit in the workspace or use the API examples above." />
       </main>
-
       <Footer />
     </div>
   );

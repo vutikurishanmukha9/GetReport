@@ -3,7 +3,7 @@ Chat Route — RAG-powered conversation with analyzed data.
 """
 from fastapi import APIRouter, HTTPException, Request, Depends
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 import logging
 
 from app.core.limiter import limiter, CHAT_LIMIT
@@ -18,8 +18,25 @@ router = APIRouter()
 from typing import Optional, List, Dict, Any
 
 class ChatRequest(BaseModel):
-    question: str
+    question: str = Field(..., min_length=1, max_length=4000)
     chat_history: Optional[List[Dict[str, str]]] = None
+
+    @field_validator("chat_history")
+    @classmethod
+    def _validate_chat_history(cls, v: Optional[List[Dict[str, str]]]) -> Optional[List[Dict[str, str]]]:
+        if not v:
+            return v
+        sanitized: List[Dict[str, str]] = []
+        for turn in v[-12:]:
+            if not isinstance(turn, dict):
+                continue
+            role = str(turn.get("role", "user")).strip().lower()
+            if role not in ("user", "assistant"):
+                role = "user"
+            raw_content = SecurityGuard.sanitize_input(str(turn.get("content", "")))
+            if raw_content:
+                sanitized.append({"role": role, "content": raw_content[:1500]})
+        return sanitized
 
 @router.post("/jobs/{task_id}/chat")
 @limiter.limit(CHAT_LIMIT)

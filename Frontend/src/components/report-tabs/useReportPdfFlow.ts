@@ -231,7 +231,11 @@ export function useReportPdfFlow({
     if (!window.confirm("Permanently delete this extracted dataset and purge cached files from storage?")) return;
     setIsDeletingExtract(true);
     try {
-      await api.deleteSnowflakeExtract(taskId);
+      const result = await api.deleteSnowflakeExtract(taskId);
+      if (result.status === "CANCELLING") {
+        toast({ title: "Cancelling Snowflake import", description: result.message });
+        return;
+      }
       toast({
         title: "Extract Purged",
         description: "Local data extract permanently deleted from storage.",

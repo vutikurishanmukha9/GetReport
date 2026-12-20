@@ -15,6 +15,15 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import polars as pl
 
+from app.services.date_cleaning import (
+    DATE_FORMATS,
+    DATETIME_FORMATS,
+    analyze_date_column,
+    is_date_column_like,
+    parse_date_expr,
+    parse_date_series,
+)
+
 log = logging.getLogger("auto_suggestion_engine")
 
 __version__ = "2.1.0"
@@ -76,17 +85,7 @@ DATE_LIKE_RE = (
     r"|\d{1,2}\s+[A-Za-z]{3,9}\.?,?\s+\d{4})"
 )
 
-DATE_FORMATS = [
-    "%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%m-%d-%Y", "%Y/%m/%d",
-    "%d.%m.%Y", "%m.%d.%Y", "%b %d, %Y", "%d %b %Y", "%B %d, %Y", "%d %B %Y", "%d-%b-%Y",
-    "%d/%m/%y", "%m/%d/%y",
-]
-DATETIME_FORMATS = [
-    "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%.f",
-    "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S",
-    "%m/%d/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%m/%d/%Y %H:%M",
-    "%d-%m-%Y %H:%M:%S", "%d-%m-%Y %H:%M",
-]
+# DATE_FORMATS and DATETIME_FORMATS are imported from app.services.date_cleaning
 # (day-first, month-first) pairs used for day/month ambiguity checks.
 _AMBIGUOUS_PAIRS = [("%d/%m/%Y", "%m/%d/%Y"), ("%d-%m-%Y", "%m-%d-%Y"),
                     ("%d.%m.%Y", "%m.%d.%Y"), ("%d/%m/%y", "%m/%d/%y")]
@@ -337,11 +336,21 @@ def _bool_expr(c: pl.Expr) -> pl.Expr:
     return (pl.when(s.is_in(_TRUE_LIST)).then(True)
               .when(s.is_in(_FALSE_LIST)).then(False).otherwise(None))
 
-def _date_expr(c: pl.Expr, kind: str, formats: Sequence[Optional[str]]) -> pl.Expr:
-    c = c.str.strip_chars()
-    parts = [c.str.to_date(f, strict=False) if kind == "date" else c.str.to_datetime(f, strict=False)
-             for f in formats]
-    return pl.coalesce(parts)
+def _date_expr(
+    c: pl.Expr,
+    kind: str,
+    formats: Sequence[Optional[str]],
+    *,
+    day_first: bool = True,
+    allow_numeric_dates: bool = True,
+) -> pl.Expr:
+    return parse_date_expr(
+        c,
+        kind=kind,
+        day_first=day_first,
+        allow_numeric_dates=allow_numeric_dates,
+        formats=formats,
+    )
 
 def _fix_mojibake_str(v: Optional[str]) -> Optional[str]:
     if v is None:
@@ -580,7 +589,7 @@ def detect_category_inconsistency(ctx: _Context, col: str) -> List[Dict[str, Any
     """Casing / spacing variants (high confidence) and fuzzy near-duplicates (lower)."""
     cfg = ctx.cfg
     s = ctx.work[col]
-    if not _is_str(s.dtype) or is_identifier_column(col):
+    if not _is_str(s.dtype) or is_identifier_column(col) or is_date_column_like(s, col_name=col):
         return []
     nn = _nonmasked_strings(s)
     n = nn.len()
@@ -770,75 +779,56 @@ def _infer_numeric(ctx, col, vals, n, n_full):
 
 
 def _infer_date(ctx, col, vals, n, n_full):
-    cfg = ctx.cfg
-    if int(vals.str.contains(DATE_LIKE_RE).sum() or 0) / n < 0.80:
+    info = analyze_date_column(vals, col_name=col)
+    if not info.get("is_date_column"):
         return None
-    dsample = vals.head(2_000)
-    dn = dsample.len()
-    cov: Dict[Tuple[str, Optional[str]], pl.Series] = {}
-    for kind, fmts in (("date", DATE_FORMATS), ("datetime", DATETIME_FORMATS + [None])):
-        for f in fmts:
-            try:
-                p = (dsample.str.to_date(f, strict=False) if kind == "date"
-                     else dsample.str.to_datetime(f, strict=False))
-                ok = p.is_not_null()
-                if int(ok.sum() or 0) / dn > 0.01:
-                    cov[(kind, f)] = ok
-            except Exception:
-                continue
-    if not cov:
-        return None
-    best_date = max((int(m.sum()) for (k_, _), m in cov.items() if k_ == "date"), default=0)
-    best_dt = max((int(m.sum()) for (k_, _), m in cov.items() if k_ == "datetime"), default=0)
-    kind = "datetime" if best_dt > best_date else "date"
-    chosen = sorted(((f, int(m.sum())) for (k_, f), m in cov.items() if k_ == kind), key=lambda t: -t[1])
-    union = None
-    used: List[Optional[str]] = []
-    for f, _ in chosen:
-        m = cov[(kind, f)]
-        gain = m if union is None else (m & ~union)
-        if union is None or int(gain.sum() or 0) / dn > 0.005:
-            used.append(f)
-            union = m if union is None else (union | m)
-    k = int(union.sum()) if union is not None else 0
-    if k / dn < cfg.date_parse_ratio:
+    kind = info.get("kind", "date")
+    day_first = bool(info.get("day_first", True))
+    ambiguous_dm = bool(info.get("ambiguous_dm", False))
+    allow_num = bool(info.get("allow_numeric_dates", True))
+    matched_fmts = info.get("matched_formats") or []
+    parse_ratio = float(info.get("parse_ratio", 0.0))
+    if parse_ratio < ctx.cfg.date_parse_ratio and not info.get("parsed_sample_count"):
         return None
 
-    # Day/month ambiguity: every row that parses day-first also parses month-first.
-    ambiguous_dm = False
-    if kind == "date":
-        for f1, f2 in _AMBIGUOUS_PAIRS:
-            a, b = cov.get(("date", f1)), cov.get(("date", f2))
-            if a is not None and b is not None:
-                both, either = int((a & b).sum()), int((a | b).sum())
-                if either > 0 and both == either:
-                    ambiguous_dm = True
-    if ambiguous_dm:
-        used.sort(key=lambda f: 0 if f and f.startswith("%d") else 1 if f and f.startswith("%m") else 2)
-    real_fmts = [f for f in used if f is not None]
-    mixed = len(real_fmts) > 1 and not ambiguous_dm
+    mixed = (len(matched_fmts) > 1 or bool(info.get("has_numeric_dates"))) and not ambiguous_dm
     prev_src = vals.unique(maintain_order=True).head(3)
-    prev_after = _eval(prev_src, lambda c: _date_expr(c, kind, used)).cast(pl.String).to_list()
-    conf = _confidence(95.0 if re.search(r"date|time|(^|_)dt($|_)|created|updated|_at$", col.lower()) else 92.0,
-                       k=k, n=dn)
+    prev_parsed, _ = parse_date_series(
+        prev_src,
+        col_name=col,
+        kind=kind,
+        day_first=day_first,
+        allow_numeric_dates=allow_num,
+        formats=matched_fmts,
+    )
+    prev_after = prev_parsed.cast(pl.String).to_list()
+    base_conf = 95.0 if re.search(r"date|time|(^|_)dt($|_)|created|updated|_at$|login|signup|birth|dob", col.lower()) else 92.0
+    conf = _confidence(base_conf, k=int(round(parse_ratio * n)), n=n)
     if ambiguous_dm:
         conf = min(conf, 78.0)
     elif mixed:
-        conf -= 4
-    est = int(round(k / dn * n_full))
+        conf = max(conf - 2.0, 90.0)
+    est = int(round(parse_ratio * n_full))
+    fmt_preview = ", ".join(matched_fmts[:3]) + (" + epoch/serial" if info.get("has_numeric_dates") else "")
     return ctx.make(
         type="date_text", column=col, action="parse_date", count=est, severity="high",
         suggestion=f"Parse to {kind.title()}" + (" (mixed formats)" if mixed else ""),
         label=f"Parse Text -> {kind.title()}",
-        rationale=(f"{k / dn * 100:.0f}% of values parse as {kind}s using "
-                   f"{len(real_fmts)} format(s) ({', '.join(str(f) for f in used[:3])})."
-                   + (" Mixed formats detected; values are parsed with the first matching format." if mixed else "")
+        rationale=(f"{parse_ratio * 100:.0f}% of values parse as {kind}s"
+                   + (f" ({fmt_preview})" if fmt_preview else "") + "."
+                   + (" Mixed formats detected; standardized into unified ISO temporal values." if mixed else "")
                    + (" Day/month order is ambiguous in this sample; day-first assumed, verify." if ambiguous_dm else "")
                    + " Typed dates enable sorting, resampling and time-series analysis."),
         confidence=conf, pillar="Validity", stage=STAGE["type_coercion"],
         affected_cells=est, resolution=1.0, before=prev_src.to_list(), after=prev_after,
-        params={"kind": kind, "formats": used}, risk="medium" if ambiguous_dm else "low",
-        evidence={"parse_ratio": round(k / dn, 4), "mixed_formats": mixed, "dm_ambiguous": ambiguous_dm},
+        params={
+            "kind": kind,
+            "day_first": day_first,
+            "allow_numeric_dates": allow_num,
+            "formats": matched_fmts,
+        },
+        risk="medium" if ambiguous_dm else "low",
+        evidence={"parse_ratio": round(parse_ratio, 4), "mixed_formats": mixed, "dm_ambiguous": ambiguous_dm},
     )
 
 
@@ -1622,7 +1612,7 @@ def detect_pii(ctx: _Context, col: str) -> List[Dict[str, Any]]:
             confidence=_confidence(90.0, k=hits, n=sample.len()), pillar="Compliance",
             stage=STAGE["privacy"], affected_cells=0, impact_text="Reduces privacy risk",
             before=ex, after=[_hash_value(v, salt) for v in ex],
-            params={"salt": salt, "kind": kind, "cast_text": not _is_str(ctx.orig[col].dtype)},
+            params={"kind": kind, "cast_text": not _is_str(ctx.orig[col].dtype), "salted": bool(salt)},
             risk="medium", reversible=False,
         )]
     return []
@@ -1725,9 +1715,15 @@ def _ex_cast_int(df, s):
 def _ex_parse_date(df, s):
     c = s["column"]
     p = s.get("params") or {}
-    kind = p.get("kind", "date")
-    fmts = p.get("formats") or (DATETIME_FORMATS if kind == "datetime" else DATE_FORMATS)
-    return df.with_columns(_date_expr(pl.col(c), kind, fmts).alias(c))
+    parsed, _ = parse_date_series(
+        df[c],
+        col_name=c,
+        kind=p.get("kind"),
+        day_first=p.get("day_first"),
+        allow_numeric_dates=bool(p.get("allow_numeric_dates", True)),
+        formats=p.get("formats"),
+    )
+    return df.with_columns(parsed.alias(c))
 
 def _ex_nullify_sentinel(df, s):
     c = s["column"]
@@ -1887,6 +1883,12 @@ def _ex_hash_pii(df, s):
     c = s["column"]
     p = s.get("params") or {}
     salt = p.get("salt", "")
+    if not salt and p.get("salted"):
+        try:
+            from app.core.config import settings as _app_settings
+            salt = getattr(_app_settings, "SECRET_KEY", "") or ""
+        except Exception:
+            salt = ""
     col = pl.col(c).cast(pl.String)
     return df.with_columns(col.map_elements(lambda v: _hash_value(v, salt), return_dtype=_STR).alias(c))
 

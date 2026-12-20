@@ -19,7 +19,6 @@ interface AuditHistoryItem {
   columns?: number;
   grade?: string;
   score?: number;
-  status: string;
 }
 
 export const Dashboard = () => {
@@ -28,227 +27,189 @@ export const Dashboard = () => {
   const [historyItems, setHistoryItems] = useState<AuditHistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let active = true;
-
-    const loadHistory = async () => {
-      const localMap = new Map<string, AuditHistoryItem>();
-      try {
-        const cached = localStorage.getItem("getreport_audit_history");
-        if (cached) {
-          const parsed: AuditHistoryItem[] = JSON.parse(cached);
-          if (Array.isArray(parsed)) {
-            parsed.forEach((item) => {
-              if (item && item.task_id && item.task_id !== "demo_audit_01") {
-                localMap.set(item.task_id, item);
-              }
-            });
-          }
-        }
-      } catch (e) {
-        console.error("Failed to read cached audit history:", e);
-      }
-
-      try {
-        const remote = await api.listRecentDatasets(20);
+    setIsLoading(true);
+    setLoadFailed(false);
+    api.listRecentDatasets(20)
+      .then(({ datasets }) => {
         if (!active) return;
+        setHistoryItems(datasets.map((dataset) => ({
+          task_id: dataset.task_id,
+          filename: dataset.filename || "Unnamed dataset",
+          created_at: dataset.created_at
+            ? new Date(dataset.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })
+            : "Date unavailable",
+          rows: dataset.rows,
+          columns: dataset.columns_count,
+          grade: dataset.grade,
+          score: dataset.score,
+        })));
+      })
+      .catch(() => { if (active) setLoadFailed(true); })
+      .finally(() => { if (active) setIsLoading(false); });
+    return () => { active = false; };
+  }, [attempt]);
 
-        const merged = new Map<string, AuditHistoryItem>();
-        (remote?.datasets || []).forEach((ds) => {
-          const cachedMeta = localMap.get(ds.task_id);
-          merged.set(ds.task_id, {
-            task_id: ds.task_id,
-            filename: ds.filename,
-            created_at: ds.created_at
-              ? new Date(ds.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-              : cachedMeta?.created_at || "Recent",
-            rows: ds.rows ?? cachedMeta?.rows,
-            columns: ds.columns_count ?? (Array.isArray(ds.columns) ? ds.columns.length : cachedMeta?.columns),
-            grade: cachedMeta?.grade,
-            score: cachedMeta?.score,
-            status: "COMPLETED",
-          });
-        });
-
-        localMap.forEach((item, id) => {
-          if (!merged.has(id)) {
-            merged.set(id, item);
-          }
-        });
-
-        setHistoryItems(Array.from(merged.values()));
-      } catch (e) {
-        console.warn("Could not fetch remote recent datasets; falling back to local history:", e);
-        if (active) {
-          setHistoryItems(Array.from(localMap.values()));
-        }
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    };
-
-    void loadHistory();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const filteredItems = historyItems.filter(item =>
-    item.filename.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    item.task_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (item.grade && item.grade.toLowerCase().includes(searchQuery.toLowerCase()))
+  const query = searchQuery.trim().toLowerCase();
+  const filteredItems = historyItems.filter((item) =>
+    [item.filename, item.task_id, item.grade].some((value) => value?.toLowerCase().includes(query))
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F2EB] text-stone-900 dark:bg-[#07080a] dark:text-zinc-100 animate-in fade-in duration-500 relative">
-      {/* Technical Background Grid & Film Grain */}
-      <div className="absolute inset-0 bg-[radial-gradient(rgba(0,0,0,0.05)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none opacity-40" />
-      <div className="hero-grain-overlay" />
+    <div className="min-h-screen flex flex-col bg-background text-foreground duration-500 relative">
 
-      <Header onReset={() => {}} showReset={false} />
 
-      <main className="flex-1 pt-24 sm:pt-28 pb-16 relative z-10">
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-6xl space-y-8">
+      <Header />
+
+      <main id="main-content" tabIndex={-1} className="flex-1 pb-16 relative z-10">
+        <div className="site-container space-y-6 py-6 sm:py-8">
           
           {/* Header Section */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-stone-200/90 dark:border-white/10 pb-6">
+          <div className="workbench-heading flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-zinc-400 font-mono mb-1.5">
-                <Link to="/" className="hover:text-stone-900 dark:hover:text-zinc-200 transition">GetReport</Link>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono mb-1.5">
+                <Link to="/" className="hover:text-foreground transition">GetReport</Link>
                 <span>/</span>
-                <span className="text-stone-900 dark:text-zinc-200">Audit History</span>
+                <span className="text-foreground">Audit History</span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-display font-bold text-stone-900 dark:text-white tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-display font-bold text-foreground tracking-tight">
                 Audit History & Reports
               </h1>
-              <p className="text-sm text-stone-600 dark:text-zinc-400 mt-1">
-                View past dataset quality audits, inspect transformation DAGs, and download reports.
+              <p className="text-sm text-muted-foreground mt-1">
+                Search your 20 most recent completed audits, open a dataset, or download its report.
               </p>
             </div>
 
-            <Link to="/workspace">
-              <Button size="sm" className="rounded-xl shadow-sm bg-[#800000] text-white hover:bg-[#6b0000] dark:bg-white dark:hover:bg-zinc-200 dark:text-black font-semibold text-xs gap-2 border border-[#800000] dark:border-white h-9 px-4">
-                <FileSpreadsheet className="h-4 w-4" />
-                <span>New Dataset Audit</span>
-              </Button>
-            </Link>
+            <Button asChild>
+              <Link to="/workspace"><FileSpreadsheet aria-hidden="true" /> New audit</Link>
+            </Button>
           </div>
 
           {/* Search Controls */}
-          <div className="flex items-center gap-3 bg-[#FAF8F5] border border-stone-300 dark:bg-[#0c0d12]/90 dark:border-white/10 rounded-2xl p-2 shadow-sm max-w-md backdrop-blur-md">
-            <Search className="h-4 w-4 text-stone-500 dark:text-zinc-400 ml-3" />
+          <div className="relative max-w-md">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              type="text"
+              type="search"
+              aria-label="Search audit history"
               placeholder="Search dataset name, task ID, or grade..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="border-0 focus-visible:ring-0 text-xs bg-transparent text-stone-900 placeholder:text-stone-500 dark:text-white dark:placeholder:text-zinc-500"
+              className="h-10 pl-9"
             />
           </div>
 
           {/* Audit Cards List */}
           {isLoading ? (
-            <Card className="border border-stone-200 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12]/80 rounded-3xl p-12 text-center shadow-sm backdrop-blur-md">
+            <Card className="border border-border bg-card rounded-lg p-12 text-center">
               <Loader2 className="h-8 w-8 text-primary mx-auto mb-3 animate-spin" />
-              <p className="text-xs font-mono text-stone-600 dark:text-zinc-400">
+              <p className="text-xs font-mono text-muted-foreground">
                 Loading recent dataset audits...
               </p>
             </Card>
+          ) : loadFailed ? (
+            <Card className="rounded-lg border p-8 text-center space-y-3">
+              <p role="alert">Audit history could not be loaded.</p>
+              <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+            </Card>
           ) : filteredItems.length === 0 ? (
-            <Card className="border border-stone-200 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12]/80 rounded-3xl p-12 text-center shadow-sm backdrop-blur-md">
-              <AlertCircle className="h-10 w-10 text-stone-400 dark:text-zinc-500 mx-auto mb-3" />
-              <h3 className="text-base font-display font-semibold text-stone-900 dark:text-white">No Audits Found</h3>
-              <p className="text-xs text-stone-600 dark:text-zinc-400 mt-1 max-w-sm mx-auto">
-                No past audit sessions match your search query. Run a new dataset ingestion in the workspace.
+            <Card className="border border-border bg-card rounded-lg p-12 text-center">
+              <AlertCircle className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
+              <h3 className="text-base font-display font-semibold text-foreground">{query ? "No matching audits" : "No Audits Found"}</h3>
+              <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                {query ? "Try a different filename, task ID, or grade." : "Completed dataset audits will appear here."}
               </p>
             </Card>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredItems.map((item) => (
-                <Card key={item.task_id} className="border border-stone-200/90 rounded-2xl bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12]/80 backdrop-blur-md shadow-sm hover:border-stone-400 dark:hover:border-white/20 transition-all duration-200">
+                <Card key={item.task_id} className="border border-border rounded-lg bg-card hover:border-border transition-all duration-200">
                   <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-200 text-stone-900 border border-stone-300 dark:bg-white/[0.06] dark:text-white dark:border-white/10 font-bold">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-foreground border border-border font-bold">
                         <FileSpreadsheet className="h-5 w-5" />
                       </div>
                       <div>
-                        <CardTitle className="text-sm sm:text-base font-display font-bold text-stone-900 dark:text-white flex items-center gap-2">
-                          <span>{item.filename}</span>
+                        <CardTitle className="text-sm sm:text-base font-display font-bold text-foreground flex items-center gap-2">
+                          <span className="break-all">{item.filename}</span>
                         </CardTitle>
-                        <span className="text-[10px] font-mono text-stone-500 dark:text-zinc-400">ID: {item.task_id.slice(0, 16)}</span>
+                        <span className="text-[10px] font-mono text-muted-foreground">ID: {item.task_id.slice(0, 16)}</span>
                       </div>
                     </div>
 
                     {item.grade && (
-                      <Badge variant="outline" className="font-mono text-xs px-2.5 py-0.5 border-emerald-300 text-emerald-900 bg-emerald-100 dark:border-emerald-500/30 dark:text-emerald-400 dark:bg-emerald-500/10 font-bold">
+                      <Badge variant="outline" className="font-mono text-xs px-2.5 py-0.5 border-success/40 text-success bg-success/10 dark:bg-success/10 font-bold">
                         Grade {item.grade}
                       </Badge>
                     )}
                   </CardHeader>
 
                   <CardContent className="space-y-4 pt-0">
-                    <div className="grid grid-cols-3 gap-2 py-2 border-y border-stone-200 dark:border-white/5 text-center">
+                    <div className="grid grid-cols-3 gap-2 py-2 border-y border-border text-center">
                       <div>
-                        <span className="text-[10px] font-mono text-stone-500 dark:text-zinc-400 uppercase block">Rows</span>
-                        <span className="text-xs font-semibold text-stone-900 dark:text-white tabular-nums">
+                        <span className="text-[10px] font-mono text-muted-foreground uppercase block">Rows</span>
+                        <span className="text-xs font-semibold text-foreground tabular-nums">
                           {item.rows !== undefined ? <AnimatedNumber value={item.rows} format={(n) => Math.round(n).toLocaleString()} duration={0.8} /> : "N/A"}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] font-mono text-stone-500 dark:text-zinc-400 uppercase block">Columns</span>
-                        <span className="text-xs font-semibold text-stone-900 dark:text-white tabular-nums">
+                        <span className="text-[10px] font-mono text-muted-foreground uppercase block">Columns</span>
+                        <span className="text-xs font-semibold text-foreground tabular-nums">
                           {item.columns !== undefined ? <AnimatedNumber value={item.columns} format={(n) => String(Math.round(n))} duration={0.8} /> : "N/A"}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] font-mono text-stone-500 dark:text-zinc-400 uppercase block">Score</span>
-                        <span className="text-xs font-semibold text-stone-900 dark:text-white tabular-nums">
+                        <span className="text-[10px] font-mono text-muted-foreground uppercase block">Score</span>
+                        <span className="text-xs font-semibold text-foreground tabular-nums">
                           {item.score !== undefined ? <AnimatedNumber value={item.score} format={(n) => `${Math.round(n)}%`} duration={0.8} /> : "N/A"}
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-[11px] text-stone-500 dark:text-zinc-400 flex items-center gap-1 font-mono">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-muted-foreground flex items-center gap-1 font-mono">
                         <Calendar className="h-3 w-3" />
                         {item.created_at}
                       </span>
 
-                      <div className="flex items-center gap-1.5">
-                        <Link to={`/workspace?taskId=${encodeURIComponent(item.task_id)}`}>
-                          <Button
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button asChild
                             variant="outline"
                             size="sm"
-                            className="h-8 text-xs gap-1.5 rounded-lg border-stone-300 bg-white text-stone-800 hover:bg-stone-100 dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
+                            className="h-8 text-xs gap-1.5 rounded-lg border-border bg-card text-foreground hover:bg-accent"
                           >
+                          <Link to={`/workspace?taskId=${encodeURIComponent(item.task_id)}`}>
                             <ExternalLink className="h-3 w-3" />
                             Workspace
-                          </Button>
-                        </Link>
-                        <Link to={`/analytics?taskId=${encodeURIComponent(item.task_id)}`}>
-                          <Button
+                          </Link>
+                        </Button>
+                        <Button asChild
                             variant="ghost"
                             size="sm"
-                            className="h-8 text-xs gap-1.5 text-stone-600 hover:text-stone-900 hover:bg-stone-200/80 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.06] rounded-lg"
+                            className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg"
                           >
+                          <Link to={`/analytics?taskId=${encodeURIComponent(item.task_id)}`}>
                             <BarChart3 className="h-3.5 w-3.5" />
                             BI
-                          </Button>
-                        </Link>
-                        <Link to={`/analytics?taskId=${encodeURIComponent(item.task_id)}&studio=sql`}>
-                          <Button
+                          </Link>
+                        </Button>
+                        <Button asChild
                             variant="ghost"
                             size="sm"
-                            className="h-8 text-xs gap-1.5 text-stone-600 hover:text-stone-900 hover:bg-stone-200/80 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.06] rounded-lg"
+                            className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg"
                           >
+                          <Link to={`/analytics?taskId=${encodeURIComponent(item.task_id)}&studio=sql`}>
                             <Terminal className="h-3.5 w-3.5" />
                             SQL
-                          </Button>
-                        </Link>
+                          </Link>
+                        </Button>
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-8 text-xs gap-1.5 text-stone-600 hover:text-stone-900 hover:bg-stone-200/80 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-white/[0.06] rounded-lg"
+                          className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg"
                           onClick={async () => {
                             try {
                               const blob = await api.downloadReportBlob(item.task_id);

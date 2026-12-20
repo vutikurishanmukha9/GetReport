@@ -415,8 +415,16 @@ def generate_recommendations(
     """
     logger.info(f"Generating recommendations for domain: {domain}")
     
+    domain_aliases = {
+        "sales_ecommerce": "sales",
+        "supply_chain": "logistics",
+        "hr_employee": "hr",
+        "iot_sensor": "iot",
+    }
+    normalized_domain = domain_aliases.get(domain, domain)
+
     # Get domain-specific recommendations
-    domain_recs = DOMAIN_RECOMMENDATIONS.get(domain, [])
+    domain_recs = DOMAIN_RECOMMENDATIONS.get(domain) or DOMAIN_RECOMMENDATIONS.get(normalized_domain, [])
     
     # Generate quality recommendations
     quality_recs = _generate_quality_recommendations(df, analysis_results)

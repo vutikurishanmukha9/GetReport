@@ -4,6 +4,7 @@ Uses slowapi (Token Bucket) to protect API endpoints from abuse.
 """
 import ipaddress
 import logging
+import re
 from starlette.requests import Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -31,14 +32,15 @@ def _get_real_client_ip(request: Request) -> str:
             is_trusted_proxy = False
 
     if is_trusted_proxy:
-        cf_ip = request.headers.get("CF-Connecting-IP")
-        if cf_ip:
-            candidate = cf_ip.strip()
-            try:
-                ipaddress.ip_address(candidate)
-                return candidate
-            except ValueError:
-                pass
+        if getattr(settings, "TRUST_CF_CONNECTING_IP", True):
+            cf_ip = request.headers.get("CF-Connecting-IP")
+            if cf_ip:
+                candidate = cf_ip.strip()
+                try:
+                    ipaddress.ip_address(candidate)
+                    return candidate
+                except ValueError:
+                    pass
 
         xff = request.headers.get("X-Forwarded-For", "")
         if xff:
@@ -61,7 +63,8 @@ if settings.REDIS_URL:
         client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=1)
         client.ping()
         storage_uri = settings.REDIS_URL
-        logger.info(f"Rate Limiter connected to Redis at {settings.REDIS_URL}")
+        masked_redis_url = re.sub(r"://[^@]+@", "://***@", settings.REDIS_URL)
+        logger.info(f"Rate Limiter connected to Redis at {masked_redis_url}")
     except Exception as e:
         logger.warning(f"Rate Limiter: Redis not available ({e}). Falling back to memory storage.")
         storage_uri = "memory://"

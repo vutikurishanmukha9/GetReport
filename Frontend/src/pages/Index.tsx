@@ -1,29 +1,24 @@
-import { Header } from "@/components/Header";
+import "@/styles/home.css";
 import { HeroSection } from "@/components/HeroSection";
-import { EngineTrustBar } from "@/components/EngineTrustBar";
-import { ComparisonSection } from "@/components/ComparisonSection";
-import { ArchitectureSection } from "@/components/ArchitectureSection";
-import { QuickLaunchDock } from "@/components/QuickLaunchDock";
-import { MobileFloatingBar } from "@/components/MobileFloatingBar";
-import { Footer } from "@/components/Footer";
+import { HomeCapabilities } from "@/components/home/HomeCapabilities";
+import { HomeFooter } from "@/components/home/HomeFooter";
+import { HomeHeader } from "@/components/home/HomeHeader";
+import { HomeIntro } from "@/components/home/HomeIntro";
+import { HomeTrustConversion } from "@/components/home/HomeTrustConversion";
+import { HomeWorkflow } from "@/components/home/HomeWorkflow";
 
-const Index = () => {
+export default function Index() {
   return (
-    <div className="min-h-screen flex flex-col relative">
-      {/* Living Ambient Animated Mesh Background Underlay */}
-      <div className="fixed inset-0 -z-10 bg-mesh-home pointer-events-none" />
-      <Header onReset={() => {}} showReset={false} />
-      <main className="flex-1">
+    <div className="home-page flex min-h-screen flex-col">
+      <HomeHeader />
+      <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
         <HeroSection />
-        <EngineTrustBar />
-        <ComparisonSection />
-        <ArchitectureSection />
-        <QuickLaunchDock />
+        <HomeIntro />
+        <HomeCapabilities />
+        <HomeWorkflow />
+        <HomeTrustConversion />
       </main>
-      <Footer />
-      <MobileFloatingBar />
+      <HomeFooter />
     </div>
   );
-};
-
-export default Index;
+}

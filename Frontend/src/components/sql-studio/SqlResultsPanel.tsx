@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -48,9 +48,14 @@ import {
   type SqlResultState,
 } from "./types";
 import { formatResultAsMarkdown, getSqlErrorHint, isFiniteNumber } from "./utils";
-import { SqlResultsChart } from "./SqlResultsChart";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { SqlExplainTree } from "./SqlExplainTree";
 import { SqlRowInspectorSheet } from "./SqlRowInspectorSheet";
+
+const SqlResultsChart = lazyWithRetry(
+  () => import("./SqlResultsChart").then(({ SqlResultsChart }) => ({ default: SqlResultsChart })),
+  "SqlResultsChart",
+);
 
 interface SqlResultsPanelProps {
   selectedTaskId: string;
@@ -162,12 +167,12 @@ export function SqlResultsPanel({
   if (sqlRunning) {
     return (
       <div
-        className="rounded-xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#0D0F16] p-4 space-y-3"
+        className="rounded-xl border border-border bg-card p-4 space-y-3"
         aria-label="Executing DuckDB query"
       >
-        <div className="flex items-center justify-between gap-2 text-xs font-mono text-stone-600 dark:text-zinc-300">
+        <div className="flex items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
           <span className="inline-flex items-center gap-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#800000] dark:text-emerald-400" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-brand dark:text-success" />
             Executing vectorized query plan in DuckDB…
           </span>
           <div className="flex items-center gap-2">
@@ -177,7 +182,7 @@ export function SqlResultsPanel({
               size="xs"
               variant="outline"
               onClick={onCancelQuery}
-              className="h-6 px-2 text-[11px] rounded-[5px] border-red-300 text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
+              className="h-6 px-2 text-[11px] rounded-[5px] border-destructive/40 text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/10"
             >
               Cancel
             </Button>
@@ -185,7 +190,7 @@ export function SqlResultsPanel({
         </div>
         <div className="space-y-2">
           {[1, 2, 3, 4, 5].map((skeletonRow) => (
-            <div key={skeletonRow} className="h-8 rounded-lg bg-stone-200/70 dark:bg-white/[0.05] animate-pulse" />
+            <div key={skeletonRow} className="h-8 rounded-lg bg-secondary animate-pulse" />
           ))}
         </div>
       </div>
@@ -199,7 +204,7 @@ export function SqlResultsPanel({
         <div className="space-y-1.5 flex-1">
           <div className="font-sans font-bold text-sm text-destructive">Query Evaluation Failed</div>
           <p className="font-mono text-destructive/95 leading-relaxed">{sqlError}</p>
-          <p className="font-sans text-[11px] text-stone-700 dark:text-zinc-300">{getSqlErrorHint(sqlError)}</p>
+          <p className="font-sans text-[11px] text-foreground">{getSqlErrorHint(sqlError)}</p>
           {selectedTaskId && (
             <div className="pt-1">
               <Button
@@ -224,12 +229,12 @@ export function SqlResultsPanel({
 
   if (!sqlResult && resultViewMode !== "plan") {
     return (
-      <div className="rounded-xl border border-dashed border-stone-300 dark:border-white/15 bg-[#F6F2EA]/70 dark:bg-[#10131C]/70 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-xl border border-dashed border-border bg-secondary p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h4 className="text-sm font-display font-bold text-stone-900 dark:text-white">
+          <h4 className="text-sm font-display font-bold text-foreground">
             Ready to Query In-Memory Arrow View
           </h4>
-          <p className="text-xs text-stone-600 dark:text-zinc-400 max-w-xl leading-relaxed">
+          <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
             Use the Schema Inspector or <kbd className="font-mono text-[10px]">Ctrl+K</kbd> command palette to insert exact
             column identifiers, pick an analytical recipe above, or run the starter query against{" "}
             <code className="font-mono font-semibold">dataset</code>.
@@ -240,7 +245,7 @@ export function SqlResultsPanel({
           size="sm"
           disabled={!selectedTaskId}
           onClick={() => onRunSql(sqlQuery || DEFAULT_STARTER_SQL)}
-          className="h-9 px-4 rounded-xl bg-[#800000] hover:bg-[#6b0000] text-white dark:bg-white dark:hover:bg-zinc-200 dark:text-zinc-950 font-semibold text-xs gap-1.5 shrink-0 cursor-pointer"
+          className="h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs gap-1.5 shrink-0 cursor-pointer"
         >
           <Play className="h-3.5 w-3.5 fill-current" />
           <span>Run Starter Query</span>
@@ -255,23 +260,23 @@ export function SqlResultsPanel({
         <div className="flex items-center gap-2 flex-wrap font-mono">
           {sqlResult && (
             <>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-500/25 font-semibold tabular-nums">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/40 font-semibold tabular-nums">
                 {sqlResult.latency_ms}ms
               </span>
-              <span className="text-stone-700 dark:text-zinc-300 tabular-nums">
+              <span className="text-foreground tabular-nums">
                 Returned <strong>{sqlResult.total_returned.toLocaleString()}</strong> rows ×{" "}
                 <strong>{sqlResult.columns.length}</strong> cols
               </span>
               {sqlResult.capped && (
                 <Badge
                   variant="outline"
-                  className="text-[10px] font-mono border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                  className="text-[10px] font-mono border-warning/40 bg-warning/10 text-warning"
                 >
                   Capped at {sqlLimit}
                 </Badge>
               )}
               {sqlResult.records.length !== filteredAndSortedRecords.length && (
-                <span className="text-[11px] text-[#800000] dark:text-emerald-400 font-semibold tabular-nums">
+                <span className="text-[11px] text-brand dark:text-success font-semibold tabular-nums">
                   ({filteredAndSortedRecords.length.toLocaleString()} matching filter)
                 </span>
               )}
@@ -280,15 +285,15 @@ export function SqlResultsPanel({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-stone-200/80 dark:bg-white/[0.06] border border-stone-300/80 dark:border-white/10">
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-secondary border border-border">
             <button
               type="button"
               onClick={() => onResultViewModeChange("table")}
               className={cn(
                 "px-2 py-1 rounded-md text-[11px] font-sans font-medium flex items-center gap-1 cursor-pointer transition-colors",
                 resultViewMode === "table"
-                  ? "bg-white text-stone-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
-                  : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white",
+                  ? "bg-card text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Table2 className="h-3 w-3" />
@@ -300,8 +305,8 @@ export function SqlResultsPanel({
               className={cn(
                 "px-2 py-1 rounded-md text-[11px] font-sans font-medium flex items-center gap-1 cursor-pointer transition-colors",
                 resultViewMode === "chart"
-                  ? "bg-white text-stone-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
-                  : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white",
+                  ? "bg-card text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <BarChart3 className="h-3 w-3" />
@@ -313,8 +318,8 @@ export function SqlResultsPanel({
               className={cn(
                 "px-2 py-1 rounded-md text-[11px] font-sans font-medium flex items-center gap-1 cursor-pointer transition-colors",
                 resultViewMode === "json"
-                  ? "bg-white text-stone-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
-                  : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white",
+                  ? "bg-card text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <FileJson className="h-3 w-3" />
@@ -327,8 +332,8 @@ export function SqlResultsPanel({
                 className={cn(
                   "px-2 py-1 rounded-md text-[11px] font-sans font-medium flex items-center gap-1 cursor-pointer transition-colors",
                   resultViewMode === "plan"
-                    ? "bg-white text-stone-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
-                    : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white",
+                    ? "bg-card text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <Cpu className="h-3 w-3" />
@@ -339,7 +344,7 @@ export function SqlResultsPanel({
 
           {resultViewMode === "table" && sqlResult && (
             <div className="relative">
-              <Search className="h-3 w-3 absolute left-2.5 top-2 text-stone-400 dark:text-zinc-500" />
+              <Search className="h-3 w-3 absolute left-2.5 top-2 text-muted-foreground" />
               <Input
                 type="text"
                 placeholder="Filter result rows..."
@@ -349,7 +354,7 @@ export function SqlResultsPanel({
                   onResultsFilterChange(e.target.value);
                   onPageChange(1);
                 }}
-                className="h-7 w-40 pl-7 text-[11px] font-mono bg-white dark:bg-[#131620] border-stone-300 dark:border-white/10"
+                className="h-7 w-40 pl-7 text-[11px] font-mono bg-card border-border"
               />
             </div>
           )}
@@ -378,7 +383,7 @@ export function SqlResultsPanel({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs font-medium rounded-[6px] border-stone-300 bg-white hover:bg-stone-100 text-stone-800 dark:border-white/10 dark:bg-white/[0.05] dark:hover:bg-white/10 dark:text-zinc-200 px-2.5 cursor-pointer gap-1.5"
+                  className="h-7 text-xs font-medium rounded-[6px] border-border bg-card hover:bg-accent text-foreground px-2.5 cursor-pointer gap-1.5"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Export</span>
@@ -391,7 +396,7 @@ export function SqlResultsPanel({
                   <span>Download Preview CSV</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onExportFull("csv")} className="cursor-pointer gap-2">
-                  <Download className="h-3.5 w-3.5 text-[#800000] dark:text-emerald-400" />
+                  <Download className="h-3.5 w-3.5 text-brand dark:text-success" />
                   <span>Stream Full CSV (up to 50k)</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onExportFull("json")} className="cursor-pointer gap-2">
@@ -419,8 +424,8 @@ export function SqlResultsPanel({
       </div>
 
       {showSavePrompt && (
-        <div className="p-2.5 rounded-xl bg-[#EDE8DE]/80 dark:bg-white/[0.04] border border-stone-300 dark:border-white/10 flex flex-wrap items-center gap-2">
-          <label htmlFor="sql-golden-kpi-title" className="text-xs font-sans font-semibold text-stone-800 dark:text-zinc-200">
+        <div className="p-2.5 rounded-xl bg-secondary border border-border flex flex-wrap items-center gap-2">
+          <label htmlFor="sql-golden-kpi-title" className="text-xs font-sans font-semibold text-foreground">
             Benchmark Title:
           </label>
           <Input
@@ -429,14 +434,14 @@ export function SqlResultsPanel({
             value={kpiTitleInput}
             onChange={(e) => setKpiTitleInput(e.target.value)}
             placeholder="e.g., Top performing segments"
-            className="h-7 flex-1 min-w-[200px] text-xs font-sans bg-white dark:bg-[#0B0C10]"
+            className="h-7 flex-1 min-w-[200px] text-xs font-sans bg-card"
           />
           <Button
             type="button"
             size="sm"
             disabled={savingKpi}
             onClick={onSaveGoldenKpi}
-            className="h-7 px-3 text-xs font-semibold bg-[#800000] hover:bg-[#6b0000] text-white dark:bg-white dark:text-zinc-950 cursor-pointer"
+            className="h-7 px-3 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
           >
             {savingKpi ? "Saving…" : "Pin Benchmark"}
           </Button>
@@ -455,14 +460,12 @@ export function SqlResultsPanel({
       {resultViewMode === "plan" ? (
         <SqlExplainTree explainState={sqlExplain} />
       ) : resultViewMode === "chart" && sqlResult ? (
-        <SqlResultsChart
-          columns={sqlResult.columns}
-          records={filteredAndSortedRecords}
-          numericCols={numericResultCols}
-        />
+        <Suspense fallback={<p role="status" className="min-h-80 p-4 text-sm text-muted-foreground">Loading chart…</p>}>
+          <SqlResultsChart columns={sqlResult.columns} records={filteredAndSortedRecords} numericCols={numericResultCols} />
+        </Suspense>
       ) : resultViewMode === "json" && sqlResult ? (
-        <div className="rounded-xl border border-stone-300/80 dark:border-white/10 bg-white dark:bg-[#0B0D13] overflow-hidden">
-          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/10 bg-[#FAF8F5] dark:bg-[#12151F] flex items-center justify-between text-xs font-mono text-stone-600 dark:text-zinc-400">
+        <div className="rounded-xl border border-border bg-card overflow-hidden">
+          <div className="px-3.5 py-2 border-b border-border bg-card flex items-center justify-between text-xs font-mono text-muted-foreground">
             <span>
               JSON Preview ({Math.min(100, filteredAndSortedRecords.length)} of {filteredAndSortedRecords.length} rows)
             </span>
@@ -473,27 +476,27 @@ export function SqlResultsPanel({
                 setHasCopiedJson(true);
                 window.setTimeout(() => setHasCopiedJson(false), 1800);
               }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline cursor-pointer"
             >
               {hasCopiedJson ? (
-                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                <Check className="h-3 w-3 text-success" />
               ) : (
                 <Copy className="h-3 w-3" />
               )}
               <span>{hasCopiedJson ? "Copied" : "Copy JSON"}</span>
             </button>
           </div>
-          <pre className="p-4 text-[11px] font-mono text-stone-800 dark:text-zinc-200 max-h-[380px] overflow-auto leading-relaxed">
+          <pre className="p-4 text-[11px] font-mono text-foreground max-h-[380px] overflow-auto leading-relaxed">
             {formattedJsonPreview}
           </pre>
         </div>
       ) : sqlResult ? (
-        <div className="border border-stone-300/90 dark:border-white/10 rounded-xl overflow-hidden bg-white dark:bg-[#0D0F16]">
+        <div className="border border-border rounded-xl overflow-hidden bg-card">
           <div className="w-full overflow-auto max-h-[420px]">
-            <Table className="border-collapse">
-              <TableHeader className="bg-[#F3EFE6] dark:bg-[#141721] sticky top-0 z-10">
-                <TableRow className="border-b border-stone-300/80 dark:border-white/10">
-                  <TableHead className="w-12 sticky left-0 z-20 bg-[#F3EFE6] dark:bg-[#141721] text-center font-mono text-[10px] font-bold text-stone-500 dark:text-zinc-400 px-2 py-2 border-r border-stone-200 dark:border-white/10 select-none">
+            <Table scrollLabel="SQL query results" className="border-collapse">
+              <TableHeader className="bg-secondary sticky top-0 z-10">
+                <TableRow className="border-b border-border">
+                  <TableHead className="w-12 sticky left-0 z-20 bg-secondary text-center font-mono text-[10px] font-bold text-muted-foreground px-2 py-2 border-r border-border select-none">
                     #
                   </TableHead>
                   {sqlResult.columns.map((col, idx) => {
@@ -504,7 +507,7 @@ export function SqlResultsPanel({
                       <TableHead
                         key={col}
                         className={cn(
-                          "font-mono text-[11px] font-bold text-stone-900 dark:text-zinc-100 px-3 py-2 whitespace-nowrap border-r border-stone-200 dark:border-white/10 last:border-r-0 hover:bg-stone-200/70 dark:hover:bg-white/[0.06] transition-colors select-none",
+                          "font-mono text-[11px] font-bold text-foreground px-3 py-2 whitespace-nowrap border-r border-border last:border-r-0 hover:bg-accent transition-colors select-none",
                           isNumeric && "text-right",
                         )}
                       >
@@ -520,19 +523,19 @@ export function SqlResultsPanel({
                           <span className="flex flex-col items-start">
                             <span>{col}</span>
                             {colType && (
-                              <span className="text-[9px] font-normal text-stone-400 dark:text-zinc-500 leading-none">
+                              <span className="text-[9px] font-normal text-muted-foreground leading-none">
                                 {colType}
                               </span>
                             )}
                           </span>
                           {isSorted ? (
                             resultsSortAsc ? (
-                              <ArrowUp className="h-3 w-3 shrink-0 text-[#800000] dark:text-emerald-400" />
+                              <ArrowUp className="h-3 w-3 shrink-0 text-brand dark:text-success" />
                             ) : (
-                              <ArrowDown className="h-3 w-3 shrink-0 text-[#800000] dark:text-emerald-400" />
+                              <ArrowDown className="h-3 w-3 shrink-0 text-brand dark:text-success" />
                             )
                           ) : (
-                            <ArrowUpDown className="h-3 w-3 shrink-0 text-stone-400 dark:text-zinc-600" />
+                            <ArrowUpDown className="h-3 w-3 shrink-0 text-muted-foreground" />
                           )}
                         </button>
                       </TableHead>
@@ -540,12 +543,12 @@ export function SqlResultsPanel({
                   })}
                 </TableRow>
               </TableHeader>
-              <TableBody className="divide-y divide-stone-200/70 dark:divide-white/[0.06] bg-white dark:bg-[#0D0F16]">
+              <TableBody className="divide-y divide-border bg-card">
                 {paginatedRecords.length === 0 ? (
                   <TableRow>
                     <TableCell
                       colSpan={Math.max(1, sqlResult.columns.length + 1)}
-                      className="text-center py-8 text-xs text-stone-500 dark:text-zinc-400 font-mono"
+                      className="text-center py-8 text-xs text-muted-foreground font-mono"
                     >
                       {sqlResult.records.length === 0
                         ? "Query succeeded with 0 matching rows."
@@ -556,13 +559,13 @@ export function SqlResultsPanel({
                   paginatedRecords.map((row, idx) => {
                     const rowNumber = (resultsPage - 1) * resultsPerPage + idx + 1;
                     return (
-                      <TableRow key={`sql-row-${rowNumber}`} className="group hover:bg-[#FAF8F5] dark:hover:bg-white/[0.03]">
-                        <TableCell className="sticky left-0 z-10 bg-white group-hover:bg-[#FAF8F5] dark:bg-[#0D0F16] dark:group-hover:bg-[#131620] text-center font-mono text-[10px] text-stone-400 dark:text-zinc-500 tabular-nums px-2 py-1.5 border-r border-stone-200/80 dark:border-white/[0.06] select-none">
+                      <TableRow key={`sql-row-${rowNumber}`} className="group hover:bg-card">
+                        <TableCell className="sticky left-0 z-10 bg-card group-hover:bg-card text-center font-mono text-[10px] text-muted-foreground tabular-nums px-2 py-1.5 border-r border-border select-none">
                           <button
                             type="button"
                             onClick={() => setInspectedRow({ index: rowNumber, row })}
                             title={`Inspect row #${rowNumber}`}
-                            className="inline-flex items-center justify-center gap-1 w-full hover:text-[#800000] dark:hover:text-emerald-400 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 w-full hover:text-brand dark:hover:text-success cursor-pointer"
                           >
                             <span>{rowNumber}</span>
                             <Eye className="h-2.5 w-2.5 opacity-0 group-hover:opacity-80" />
@@ -587,20 +590,20 @@ export function SqlResultsPanel({
                               }}
                               title="Click cell value to copy"
                               className={cn(
-                                "relative font-mono text-xs text-stone-900 dark:text-zinc-200 whitespace-nowrap px-3 py-1.5 border-r border-stone-200/80 dark:border-white/[0.06] last:border-r-0 cursor-copy max-w-[320px] truncate",
+                                "relative font-mono text-xs text-foreground whitespace-nowrap px-3 py-1.5 border-r border-border last:border-r-0 cursor-copy max-w-[320px] truncate",
                                 isNumeric && "text-right tabular-nums",
                               )}
                             >
                               {barPct !== null && barPct > 0 && (
                                 <span
                                   aria-hidden="true"
-                                  className="pointer-events-none absolute inset-y-1 right-1 rounded-sm bg-[#800000]/[0.06] dark:bg-emerald-400/[0.08]"
+                                  className="pointer-events-none absolute inset-y-1 right-1 rounded-sm bg-brand/[0.06] dark:bg-success/[0.08]"
                                   style={{ width: `${Math.min(92, Math.max(4, barPct))}%` }}
                                 />
                               )}
                               <span className="relative z-10">
                                 {cellVal === null || cellVal === undefined ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-stone-100 dark:bg-white/[0.06] text-stone-400 dark:text-zinc-500 italic font-sans text-[10px]">
+                                  <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground italic font-sans text-[10px]">
                                     null
                                   </span>
                                 ) : isFiniteNumber(cellVal) ? (
@@ -621,7 +624,7 @@ export function SqlResultsPanel({
           </div>
 
           {filteredAndSortedRecords.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-t border-stone-200 dark:border-white/10 bg-[#FAF8F5] dark:bg-[#11131B] text-[11px] font-mono text-stone-600 dark:text-zinc-400 tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-t border-border bg-card text-[11px] font-mono text-muted-foreground tabular-nums">
               <div className="flex items-center gap-3">
                 <span>
                   Showing {((resultsPage - 1) * resultsPerPage + 1).toLocaleString()}–
@@ -641,8 +644,8 @@ export function SqlResultsPanel({
                       className={cn(
                         "px-1.5 py-0.5 rounded cursor-pointer",
                         resultsPerPage === sizeOpt
-                          ? "bg-stone-300/80 text-stone-900 font-bold dark:bg-white/15 dark:text-white"
-                          : "hover:text-stone-900 dark:hover:text-white",
+                          ? "bg-secondary text-foreground font-bold"
+                          : "hover:text-foreground",
                       )}
                     >
                       {sizeOpt}

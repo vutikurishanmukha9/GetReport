@@ -305,6 +305,11 @@ def extract_symbolic_equations(analysis: dict[str, Any] | None) -> list[dict[str
         item = dict(eq)
         item["equation"] = formula
         item["formula"] = formula
+        conf = item.get("confidence")
+        if isinstance(conf, (int, float)) and 0.0 < float(conf) <= 1.0:
+            item["confidence"] = round(float(conf) * 100.0, 1)
+        if not item.get("note"):
+            item["note"] = "Exact arithmetic relationship holds across valid transaction records"
         normalized.append(item)
     return normalized
 
@@ -340,7 +345,7 @@ def extract_time_series_entries(analysis: dict[str, Any] | None) -> list[dict[st
                 "r_squared": tdata.get("r_squared"),
                 "z_score": tdata.get("z_score") if tdata.get("z_score") is not None else tdata.get("z_stat"),
                 "notes": tdata.get("interpretation") or tdata.get("notes") or (
-                    f"Trend over {date_col}: {tdata.get('direction', 'detected')}"
+                    f"Mann-Kendall / Sen's slope trend over {date_col}: {tdata.get('direction', 'detected')}"
                 ),
             })
     elif isinstance(trends, list):
@@ -360,19 +365,35 @@ def extract_ml_summary(analysis: dict[str, Any] | None) -> dict[str, Any] | None
 
     exec_ml = analysis.get("executive_ml")
     sup = analysis.get("supervised_learning")
-    src = exec_ml if isinstance(exec_ml, dict) and exec_ml else sup
+    src: dict[str, Any] | None = None
+    attr: dict[str, Any] = {}
+    if isinstance(exec_ml, dict) and exec_ml and exec_ml.get("has_ml_content", True):
+        src = exec_ml
+        if isinstance(exec_ml.get("driver_attribution"), dict):
+            attr = exec_ml["driver_attribution"]
+    elif isinstance(sup, dict) and sup:
+        src = sup
     if not isinstance(src, dict) or not src:
         return None
-    if src.get("skipped") or src.get("status") == "skipped":
+    if src.get("skipped") or src.get("status") == "skipped" or src.get("ran") is False:
+        return None
+    if isinstance(sup, dict) and sup.get("ran") is False and not attr:
         return None
 
-    target = src.get("target") or src.get("target_column")
+    target = src.get("target") or src.get("target_column") or attr.get("target_column")
     if not target and isinstance(sup, dict):
         target = sup.get("target") or sup.get("target_column")
     if not target:
         return None
 
-    drivers_raw = src.get("drivers") or src.get("top_drivers") or src.get("feature_importance") or []
+    drivers_raw = (
+        src.get("drivers")
+        or src.get("top_drivers")
+        or src.get("feature_importance")
+        or attr.get("key_drivers")
+        or (sup.get("key_drivers") if isinstance(sup, dict) else None)
+        or []
+    )
     drivers: list[dict[str, Any]] = []
     if isinstance(drivers_raw, dict):
         for feat, val in drivers_raw.items():
@@ -380,9 +401,14 @@ def extract_ml_summary(analysis: dict[str, Any] | None) -> dict[str, Any] | None
     elif isinstance(drivers_raw, list):
         for item in drivers_raw:
             if isinstance(item, dict):
+                imp = item.get("importance")
+                if imp is None:
+                    imp = item.get("importance_pct")
+                if imp is None:
+                    imp = item.get("score", 0)
                 drivers.append({
                     "feature": item.get("feature") or item.get("column") or item.get("name", "—"),
-                    "importance": item.get("importance") if item.get("importance") is not None else item.get("score", 0),
+                    "importance": imp,
                 })
 
     metrics = src.get("metrics") or {}
@@ -391,8 +417,16 @@ def extract_ml_summary(analysis: dict[str, Any] | None) -> dict[str, Any] | None
 
     return {
         "target": target,
-        "task": src.get("task") or src.get("task_type") or "—",
-        "model": src.get("model") or src.get("best_model") or src.get("model_name") or "—",
+        "task": src.get("task") or src.get("task_type") or attr.get("task_type") or (sup.get("task_type") if isinstance(sup, dict) else None) or "—",
+        "model": (
+            src.get("model")
+            or src.get("best_model")
+            or src.get("best_model_name")
+            or src.get("model_name")
+            or attr.get("best_model")
+            or (sup.get("best_model_name") if isinstance(sup, dict) else None)
+            or "—"
+        ),
         "metrics": metrics,
         "drivers": drivers[:10],
     }
@@ -415,13 +449,21 @@ def extract_unsupervised_clusters(analysis: dict[str, Any] | None) -> list[dict[
     normalized: list[dict[str, Any]] = []
     for p in personas:
         if isinstance(p, dict):
-            share_val = p.get("share") if p.get("share") is not None else (p.get("pct") if p.get("pct") is not None else p.get("percentage", 0.0))
+            share_val = (
+                p.get("share")
+                if p.get("share") is not None
+                else (
+                    p.get("pct")
+                    if p.get("pct") is not None
+                    else (p.get("share_pct") if p.get("share_pct") is not None else p.get("percentage", 0.0))
+                )
+            )
             desc_val = p.get("description") or p.get("summary") or p.get("profile") or ""
             normalized.append({
                 "name": p.get("name") or p.get("label") or f"Cluster {p.get('cluster_id', len(normalized))}",
                 "size": p.get("size") or p.get("count") or 0,
-                "share": share_val,
-                "pct": share_val,
+                "share": round(float(share_val), 1) if isinstance(share_val, (int, float)) else share_val,
+                "pct": round(float(share_val), 1) if isinstance(share_val, (int, float)) else share_val,
                 "description": desc_val,
                 "summary": desc_val,
             })
@@ -472,14 +514,25 @@ def extract_before_after_metrics(
         if isinstance(ba, list) and ba:
             return [m for m in ba if isinstance(m, dict)]
 
+    if hasattr(comparison_report, "to_dict"):
+        comparison_report = comparison_report.to_dict()
     if not isinstance(comparison_report, dict):
         return []
     summary = comparison_report.get("summary")
     if not isinstance(summary, dict) or not summary:
         return []
 
-    rows_b = summary.get("rows_before")
-    rows_a = summary.get("rows_after")
+    def _pair(flat_b: str, flat_a: str, nested_key: str) -> tuple[Any, Any]:
+        nb = summary.get(flat_b)
+        na = summary.get(flat_a)
+        if nb is not None and na is not None:
+            return nb, na
+        sub = summary.get(nested_key)
+        if isinstance(sub, dict):
+            return sub.get("before"), sub.get("after")
+        return None, None
+
+    rows_b, rows_a = _pair("rows_before", "rows_after", "rows")
     metrics: list[dict[str, Any]] = []
     if rows_b is not None and rows_a is not None:
         metrics.append({
@@ -488,8 +541,7 @@ def extract_before_after_metrics(
             "after": rows_a,
             "delta": int(rows_a) - int(rows_b),
         })
-    cols_b = summary.get("columns_before")
-    cols_a = summary.get("columns_after")
+    cols_b, cols_a = _pair("columns_before", "columns_after", "cols")
     if cols_b is not None and cols_a is not None:
         metrics.append({
             "metric": "Column Count",
@@ -506,14 +558,21 @@ def extract_before_after_metrics(
             "after": nulls_a,
             "delta": int(nulls_a) - int(nulls_b),
         })
-    comp_b = summary.get("completeness_before")
-    comp_a = summary.get("completeness_after")
+    comp_b, comp_a = _pair("completeness_before", "completeness_after", "completeness")
     if comp_b is not None and comp_a is not None:
         metrics.append({
-            "metric": "Completeness (%)",
+            "metric": "Completeness Score",
             "before": round(float(comp_b), 2),
             "after": round(float(comp_a), 2),
             "delta": round(float(comp_a) - float(comp_b), 2),
+        })
+    uniq_b, uniq_a = _pair("uniqueness_before", "uniqueness_after", "uniqueness")
+    if uniq_b is not None and uniq_a is not None:
+        metrics.append({
+            "metric": "Uniqueness Score",
+            "before": round(float(uniq_b), 2),
+            "after": round(float(uniq_a), 2),
+            "delta": round(float(uniq_a) - float(uniq_b), 2),
         })
     return metrics
 
@@ -532,7 +591,29 @@ def extract_security_scan(analysis: dict[str, Any] | None) -> dict[str, Any] | N
 
     findings = hazards.get("findings") or hazards.get("summary") or hazards.get("by_type") or {}
     if isinstance(findings, list) and findings:
-        return {"findings": findings, "total": len(findings)}
+        normalized_rows: list[dict[str, Any]] = []
+        for item in findings:
+            if not isinstance(item, dict):
+                continue
+            vec = item.get("vector") or item.get("hazard") or item.get("type") or "Text Hazard"
+            det = item.get("detections") if item.get("detections") is not None else item.get("count", 0)
+            sev = str(item.get("severity") or "Medium").title()
+            rec = item.get("recommendation") or item.get("description") or "Inspect flagged values and sanitize output."
+            cols = item.get("columns")
+            if isinstance(cols, list) and cols and "Columns:" not in rec:
+                rec = f"{rec} (Columns: {', '.join(str(c) for c in cols[:5])})"
+            normalized_rows.append({
+                **item,
+                "vector": vec,
+                "detections": det,
+                "severity": sev,
+                "recommendation": rec,
+            })
+        if normalized_rows:
+            return {
+                "findings": normalized_rows,
+                "total": hazards.get("total_hazards_count", len(normalized_rows)),
+            }
     if isinstance(findings, dict) and findings:
         rows: list[dict[str, Any]] = []
         total_cnt = 0

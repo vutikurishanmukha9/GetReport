@@ -133,8 +133,8 @@ export const SqlWorkspacePane: React.FC<SqlWorkspacePaneProps> = ({
   return (
     <div className="p-4 sm:p-5 flex flex-col space-y-4 min-w-0">
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-        <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400 mr-1 shrink-0 inline-flex items-center gap-1">
-          <Code2 className="h-3 w-3 text-[#800000] dark:text-emerald-400" />
+        <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-muted-foreground mr-1 shrink-0 inline-flex items-center gap-1">
+          <Code2 className="h-3 w-3 text-brand dark:text-success" />
           Recipes:
         </span>
         {contextualRecipes.map((recipe) => (
@@ -147,14 +147,14 @@ export const SqlWorkspacePane: React.FC<SqlWorkspacePaneProps> = ({
               onSetSqlQuery(recipe.sql);
               onRunSql(recipe.sql);
             }}
-            className="px-2.5 py-1 rounded-[6px] text-xs font-sans font-medium bg-[#EDE8DE]/80 hover:bg-[#E5DEC9] text-stone-800 border border-stone-300/80 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] dark:text-zinc-200 dark:border-white/10 transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+            className="px-2.5 py-1 rounded-[6px] text-xs font-sans font-medium bg-secondary hover:bg-secondary text-foreground border border-border transition-colors cursor-pointer shrink-0 disabled:opacity-40"
           >
             {recipe.label}
           </button>
         ))}
       </div>
 
-      <div className="rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#0D0F16] shadow-xs overflow-hidden">
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
         <SqlEditorToolbar
           worksheets={worksheets}
           activeWorksheetId={activeWorksheetId}
@@ -190,7 +190,7 @@ export const SqlWorkspacePane: React.FC<SqlWorkspacePaneProps> = ({
           onParamChange={onParamChange}
         />
 
-        <div className="px-3.5 py-1.5 bg-[#FAF8F5] dark:bg-[#10131C] border-t border-stone-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-stone-500 dark:text-zinc-400">
+        <div className="px-3.5 py-1.5 bg-card border-t border-border flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground">
           <span>Read-only SQL: SELECT · WITH · DESCRIBE · EXPLAIN · SHOW</span>
           <span className="tabular-nums">
             Ln {cursorLine}, Col {cursorCol} · Ctrl+Enter run · Ctrl+K commands

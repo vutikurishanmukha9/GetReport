@@ -120,35 +120,35 @@ function TelemetryKpiCard({
   footerRight,
 }: TelemetryKpiCardProps) {
   return (
-    <div className="group relative rounded-xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-[#0c0d12] p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-stone-300 dark:hover:border-white/15 transition-all duration-200 select-none flex flex-col justify-between">
+    <div className="group relative rounded-xl border border-border bg-card p-4 sm:p-5 hover:border-border transition-all duration-200 select-none flex flex-col justify-between">
       <button
         type="button"
         onClick={onCopy}
         aria-label={`Copy ${title}`}
-        className="absolute inset-0 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#800000] dark:focus-visible:ring-emerald-400"
+        className="absolute inset-0 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:focus-visible:ring-ring"
       />
       <div className="pointer-events-none relative z-10">
         <div className="flex items-center justify-between gap-2 h-5">
-          <span className="text-[11px] font-semibold tracking-wider uppercase text-stone-500 dark:text-zinc-400 truncate">
+          <span className="text-[11px] font-semibold tracking-wider uppercase text-muted-foreground truncate">
             {title}
           </span>
           <div className="flex items-center gap-1.5 shrink-0 pointer-events-auto">
             {isCopied ? (
-              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-stone-700 dark:text-zinc-300 bg-stone-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
-                <Check className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">
+                <Check className="h-2.5 w-2.5 text-success" />
                 Copied
               </span>
             ) : (
               <>
                 {badge && (
-                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-stone-100 dark:bg-zinc-800 text-stone-600 dark:text-zinc-400 border border-stone-200/60 dark:border-white/5">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-muted text-muted-foreground border border-border">
                     {badge}
                   </span>
                 )}
                 <button
                   type="button"
                   onClick={onCopy}
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded text-stone-400 hover:text-stone-700 dark:text-zinc-500 dark:hover:text-zinc-200 transition-opacity cursor-pointer"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded text-muted-foreground hover:text-foreground transition-opacity cursor-pointer"
                   title="Copy value"
                   aria-label={`Copy ${title} value`}
                 >
@@ -163,8 +163,8 @@ function TelemetryKpiCard({
           <div
             className={
               compactValue
-                ? "text-xl sm:text-[24px] leading-tight font-bold tracking-tight text-stone-900 dark:text-zinc-100 truncate"
-                : "text-2xl sm:text-[28px] leading-tight font-bold tracking-tight text-stone-900 dark:text-zinc-100"
+                ? "text-xl sm:text-[24px] leading-tight font-bold tracking-tight text-foreground truncate"
+                : "text-2xl sm:text-[28px] leading-tight font-bold tracking-tight text-foreground"
             }
             title={valueTitle}
           >
@@ -173,11 +173,11 @@ function TelemetryKpiCard({
         </div>
       </div>
 
-      <div className="pointer-events-none relative z-10 mt-3 pt-2.5 border-t border-stone-100 dark:border-white/[0.05] flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-zinc-400">
+      <div className="pointer-events-none relative z-10 mt-3 pt-2.5 border-t border-border flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="truncate font-medium" title={footerLeftTitle}>
           {footerLeft}
         </span>
-        <span className="shrink-0 font-medium text-stone-600 dark:text-zinc-300">
+        <span className="shrink-0 font-medium text-muted-foreground">
           {footerRight}
         </span>
       </div>

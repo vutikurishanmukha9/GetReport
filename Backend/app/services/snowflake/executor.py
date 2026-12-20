@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import pyarrow.parquet as pq
 
@@ -40,6 +40,10 @@ def execute_and_stream_snowflake(
     task_id: str,
     byte_limit: int = DEFAULT_BYTE_LIMIT,
     redis_client: Optional[Any] = None,
+    vault: Optional[Any] = None,
+    resume_query_id: str | None = None,
+    on_phase: Callable[[str, str], None] | None = None,
+    cancel_requested: Callable[[], bool] | None = None,
 ) -> Dict[str, Any]:
     """
     Submits query asynchronously, monitors query polling loop, streams Arrow batches,
@@ -48,12 +52,43 @@ def execute_and_stream_snowflake(
     cancel_key = f"snowflake:cancel:{task_id}"
     active_key = f"snowflake:active_query:{task_id}"
 
+    def _is_cancelled() -> bool:
+        if cancel_requested is not None and cancel_requested():
+            return True
+        if vault is not None:
+            try:
+                if vault.is_cancelled(task_id):
+                    return True
+            except Exception:
+                pass
+        if redis_client:
+            try:
+                if redis_client.get(cancel_key):
+                    return True
+            except Exception as e:
+                logger.debug("Error checking cancellation flag: %s", e)
+        return False
+
+    if not resume_query_id and _is_cancelled():
+        raise QueryCancelledException("Snowflake import cancelled before submission.")
+
     # 1. Asynchronous query submission
     logger.info("Submitting Snowflake query for task %s...", task_id)
-    sfqid = driver.submit_query_async(session_config, query)
+    sfqid = resume_query_id or driver.submit_query_async(session_config, query)
     logger.info("Snowflake query submitted successfully: sfqid=%s", sfqid)
+    if on_phase:
+        try:
+            on_phase("running", sfqid)
+        except Exception:
+            driver.abort_query(session_config, sfqid)
+            raise
 
-    if redis_client:
+    if vault is not None:
+        try:
+            vault.set_active_query(task_id, sfqid, ttl_seconds=600)
+        except Exception as e:
+            logger.debug("Could not store active query sfqid in vault: %s", e)
+    elif redis_client:
         try:
             redis_client.set(active_key, sfqid, ex=600)
         except Exception as e:
@@ -64,16 +99,11 @@ def execute_and_stream_snowflake(
     poll_interval = 1.0
     while driver.is_query_running(session_config, sfqid):
         # Check cancellation
-        if redis_client:
-            try:
-                if redis_client.get(cancel_key):
-                    logger.info("Cancellation requested for task %s (sfqid=%s). Aborting...", task_id, sfqid)
-                    driver.abort_query(session_config, sfqid)
-                    raise QueryCancelledException("Snowflake query was cancelled by the user.")
-            except QueryCancelledException:
-                raise
-            except Exception as e:
-                logger.debug("Error checking cancellation flag: %s", e)
+        if _is_cancelled():
+            logger.info("Cancellation requested for task %s (sfqid=%s). Aborting...", task_id, sfqid)
+            if not driver.abort_query(session_config, sfqid):
+                raise RuntimeError("Snowflake did not confirm query cancellation.")
+            raise QueryCancelledException("Snowflake query was cancelled by the user.")
 
         # Check statement timeout
         elapsed = time.time() - start_time
@@ -85,10 +115,14 @@ def execute_and_stream_snowflake(
         time.sleep(poll_interval)
         poll_interval = min(poll_interval * 1.25, 3.0)
 
+    if _is_cancelled():
+        raise QueryCancelledException("Snowflake result download cancelled.")
+    if on_phase:
+        on_phase("downloading", sfqid)
+
     # 3. Stream Arrow batches to local Parquet
     logger.info("Query %s finished execution. Beginning batch stream to disk...", sfqid)
     batches, cursor_desc = driver.fetch_arrow_batches(session_config, sfqid)
-    target_schema, rename_map = compile_target_arrow_schema(cursor_desc)
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     temp_path = f"{output_path}.tmp.parquet"
@@ -99,21 +133,14 @@ def execute_and_stream_snowflake(
     truncated = False
 
     try:
+        target_schema, rename_map = compile_target_arrow_schema(cursor_desc)
         for batch in batches:
             # Check cancellation during download stream
-            if redis_client:
-                try:
-                    if redis_client.get(cancel_key):
-                        logger.info("Cancellation requested during batch download for task %s.", task_id)
-                        driver.abort_query(session_config, sfqid)
-                        raise QueryCancelledException("Download was aborted by the user.")
-                except QueryCancelledException:
-                    raise
-                except Exception:
-                    pass
+            if _is_cancelled():
+                logger.info("Cancellation requested during batch download for task %s.", task_id)
+                raise QueryCancelledException("Download was aborted by the user.")
 
-            bytes_accumulated += batch.nbytes
-            if bytes_accumulated > byte_limit:
+            if bytes_accumulated + batch.nbytes > byte_limit:
                 truncated = True
                 logger.warning(
                     "Task %s reached memory safety ceiling (%d MB). Truncating stream at %d rows.",
@@ -124,6 +151,11 @@ def execute_and_stream_snowflake(
                 break
 
             normalized_batch = normalize_arrow_batch(batch, target_schema, rename_map)
+            batch_bytes = max(batch.nbytes, normalized_batch.nbytes)
+            if bytes_accumulated + batch_bytes > byte_limit:
+                truncated = True
+                break
+            bytes_accumulated += batch_bytes
             total_rows += normalized_batch.num_rows
 
             if writer is None:
@@ -158,6 +190,11 @@ def execute_and_stream_snowflake(
         }
 
     finally:
+        if hasattr(batches, "close"):
+            try:
+                batches.close()
+            except Exception:
+                pass
         if writer is not None:
             try:
                 writer.close()
@@ -168,7 +205,13 @@ def execute_and_stream_snowflake(
                 os.remove(temp_path)
             except Exception:
                 pass
-        if redis_client:
+        if vault is not None:
+            try:
+                vault.clear_active_query(task_id)
+                vault.clear_cancellation(task_id)
+            except Exception:
+                pass
+        elif redis_client:
             try:
                 redis_client.delete(active_key)
                 redis_client.delete(cancel_key)

@@ -70,6 +70,36 @@ def test_list_datasets(client):
     assert "datasets" in data
 
 
+def test_recent_history_respects_owner_scope(client, monkeypatch, tmp_path):
+    from app import db
+    from app.core.config import settings
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.setattr(settings, "DATABASE_URL", "")
+    monkeypatch.setattr(settings, "TRUST_IDENTITY_HEADERS", True)
+    db.init_db()
+    with db.get_db_connection() as conn:
+        conn.executemany(
+            "INSERT INTO jobs (task_id, status, filename, owner_id) VALUES (?, 'completed', ?, ?)",
+            [("legacy", "legacy.csv", None), ("owned", "owned.csv", "team-a")],
+        )
+        conn.commit()
+
+    for headers, expected in [({}, ["legacy"]), ({"x-user-id": "team-a"}, ["owned"])]:
+        response = client.get("/api/analytics/datasets", headers=headers)
+        assert response.status_code == 200
+        assert [item["task_id"] for item in response.json()["datasets"]] == expected
+
+
+def test_history_database_outage_returns_service_unavailable(client, monkeypatch, tmp_path):
+    from app import db
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "DATABASE_URL", "")
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "missing-directory" / "history.db"))
+    assert client.get("/api/analytics/datasets").status_code == 503
+
+
 def test_get_superset_dataset_schema(client, mock_dataset):
     response = client.get("/api/analytics/explore/mock_task_001/schema")
     assert response.status_code == 200

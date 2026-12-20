@@ -26,12 +26,14 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.tokens import TokenType
 
+from app.core.config import settings
+
 logger = logging.getLogger(__name__)
 
 _ARROW_CACHE_LOCK = threading.Lock()
 _ARROW_CACHE: "OrderedDict[Tuple[str, int, int], Any]" = OrderedDict()
-_MAX_CACHED_DATASETS = 6
-_MAX_CACHE_TABLE_BYTES = 512 * 1024 * 1024  # 512 MB cap per cached table
+_MAX_CACHED_DATASETS = int(getattr(settings, "MAX_DATASET_CACHE_ITEMS", 8))
+_MAX_CACHE_TABLE_BYTES = int(getattr(settings, "MAX_ARROW_CACHE_MB", 128)) * 1024 * 1024
 
 _PARAM_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 _FILE_PATH_PATTERN = re.compile(
@@ -47,7 +49,7 @@ def invalidate_arrow_cache() -> None:
 
 
 def _load_cached_arrow_table(file_path: str) -> Any:
-    """Load a Parquet or tabular dataset into an Arrow table using an bounded LRU cache."""
+    """Load a Parquet or tabular dataset into an Arrow table using a byte-bounded LRU cache."""
     abs_path = os.path.abspath(file_path)
     stat = os.stat(abs_path)
     cache_key = (abs_path, stat.st_mtime_ns, stat.st_size)
@@ -64,12 +66,17 @@ def _load_cached_arrow_table(file_path: str) -> Any:
         from app.services.data_processing import load_dataframe
         arrow_table = load_dataframe(abs_path).to_arrow()
 
+    max_items = max(1, int(getattr(settings, "MAX_DATASET_CACHE_ITEMS", _MAX_CACHED_DATASETS)))
+    max_total_bytes = max(16, int(getattr(settings, "MAX_ARROW_CACHE_MB", 128))) * 1024 * 1024
     nbytes = getattr(arrow_table, "nbytes", 0)
-    if nbytes <= _MAX_CACHE_TABLE_BYTES:
+    if nbytes <= max_total_bytes:
         with _ARROW_CACHE_LOCK:
             _ARROW_CACHE[cache_key] = arrow_table
             _ARROW_CACHE.move_to_end(cache_key)
-            while len(_ARROW_CACHE) > _MAX_CACHED_DATASETS:
+            while len(_ARROW_CACHE) > max_items or (
+                len(_ARROW_CACHE) > 1
+                and sum(getattr(v, "nbytes", 0) for v in _ARROW_CACHE.values()) > max_total_bytes
+            ):
                 _ARROW_CACHE.popitem(last=False)
 
     return arrow_table
@@ -180,24 +187,40 @@ class DuckDBAnalyticalSession:
     DISALLOWED_KEYWORDS = {
         "DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "MERGE",
         "CREATE", "TRUNCATE", "RENAME", "ATTACH", "DETACH",
-        "PRAGMA", "COPY", "EXPORT", "INSTALL", "LOAD", "SET",
+        "PRAGMA", "COPY", "EXPORT", "INSTALL", "LOAD", "SET", "CALL",
         "READ_CSV", "READ_CSV_AUTO", "READ_PARQUET", "READ_JSON",
         "READ_JSON_AUTO", "READ_NDJSON", "READ_NDJSON_AUTO", "READ_BLOB", "READ_TEXT",
-        "SCAN_PARQUET", "SCAN_CSV", "GLOB", "HTTPFS", "POSTGRES_SCAN", "SQLITE_SCAN",
-        "ICU_SORT_KEY", "PARQUET_SCAN", "EXPORT_DATABASE", "WRITE_PARQUET",
+        "READ_EXCEL", "READ_XLSX", "SCAN_PARQUET", "SCAN_CSV", "GLOB", "HTTPFS",
+        "POSTGRES_SCAN", "SQLITE_SCAN", "ICU_SORT_KEY", "PARQUET_SCAN",
+        "EXPORT_DATABASE", "WRITE_PARQUET", "CURRENT_SETTING",
+        "DUCKDB_SETTINGS", "DUCKDB_SECRETS", "GETENV", "SYSTEM",
     }
 
     DISALLOWED_FUNCTIONS = {
         "READ_CSV", "READ_CSV_AUTO", "READ_PARQUET", "READ_JSON",
         "READ_JSON_AUTO", "READ_NDJSON", "READ_NDJSON_AUTO", "READ_BLOB", "READ_TEXT",
-        "SCAN_PARQUET", "SCAN_CSV", "PARQUET_SCAN", "GLOB", "HTTPFS", "POSTGRES_SCAN",
-        "SQLITE_SCAN", "ICU_SORT_KEY", "EXPORT_DATABASE", "WRITE_PARQUET",
+        "READ_EXCEL", "READ_XLSX", "SCAN_PARQUET", "SCAN_CSV", "PARQUET_SCAN",
+        "GLOB", "HTTPFS", "POSTGRES_SCAN", "SQLITE_SCAN", "ICU_SORT_KEY",
+        "EXPORT_DATABASE", "WRITE_PARQUET", "CURRENT_SETTING",
+        "DUCKDB_SETTINGS", "DUCKDB_SECRETS", "GETENV", "SYSTEM",
     }
 
-    def __init__(self, memory_limit: str = "2GB", threads: int = 4):
+    def __init__(
+        self,
+        memory_limit: Optional[str] = None,
+        threads: Optional[int] = None,
+        query_timeout_seconds: float = 15.0,
+    ):
+        eff_limit = (memory_limit or getattr(settings, "DUCKDB_MEMORY_LIMIT", "192MB") or "192MB").strip()
+        if not re.match(r"^\d+\s*(?:B|KB|MB|GB|KiB|MiB|GiB)$", eff_limit, re.IGNORECASE):
+            eff_limit = "192MB"
+        default_threads = max(1, min(int(os.environ.get("POLARS_MAX_THREADS", "2")), 4))
+        eff_threads = max(1, min(int(threads if threads is not None else default_threads), 8))
+
+        self.query_timeout_seconds = max(1.0, float(query_timeout_seconds))
         self.conn = duckdb.connect(database=":memory:")
-        self.conn.execute(f"SET memory_limit = '{memory_limit}';")
-        self.conn.execute(f"SET threads = {threads};")
+        self.conn.execute(f"SET memory_limit = '{eff_limit}';")
+        self.conn.execute(f"SET threads = {eff_threads};")
         self.conn.execute("SET enable_external_access = false;")
         self._registered_tables: set[str] = set()
         self._arrow_tables: Dict[str, Any] = {}
@@ -307,15 +330,25 @@ class DuckDBAnalyticalSession:
             expressions = [e for e in sqlglot.parse(clean_sql, read="duckdb") if e is not None]
         except sqlglot.errors.ParseError as pe:
             # Fallback token-level check only if DuckDB-specific read syntax isn't recognized by sqlglot
-            if first_word not in ("SELECT", "WITH", "DESCRIBE", "SHOW", "VALUES", "FROM", "SUMMARIZE"):
+            first_meaningful = next(
+                (t.text.upper() for t in tokens if t.token_type not in (TokenType.COMMENT, TokenType.L_PAREN)),
+                first_word,
+            )
+            if first_meaningful not in ("SELECT", "WITH", "DESCRIBE", "SHOW", "VALUES", "FROM", "SUMMARIZE"):
                 raise DuckDBSecurityError(
-                    f"Security Violation: Statement type '{first_word}' is not permitted. Only analytical read queries are allowed."
+                    f"Security Violation: Statement type '{first_meaningful}' is not permitted. Only analytical read queries are allowed."
                 ) from pe
             for tok in tokens:
-                if tok.token_type not in (TokenType.STRING, TokenType.NUMBER) and not tok.text.startswith('"'):
-                    if tok.text.upper() in self.DISALLOWED_KEYWORDS:
+                if tok.token_type == TokenType.STRING:
+                    if _FILE_PATH_PATTERN.search(tok.text.strip("'\"")):
                         raise DuckDBSecurityError(
-                            f"Security Violation: Forbidden keyword or function detected: {tok.text.upper()}"
+                            "Security Violation: Direct file path references are forbidden in analytical queries."
+                        ) from pe
+                elif tok.token_type != TokenType.NUMBER and not tok.text.startswith('"'):
+                    tok_up = tok.text.upper()
+                    if tok_up in self.DISALLOWED_KEYWORDS or tok_up in self.DISALLOWED_FUNCTIONS:
+                        raise DuckDBSecurityError(
+                            f"Security Violation: Forbidden keyword or function detected: {tok_up}"
                         ) from pe
             return
 
@@ -386,25 +419,59 @@ class DuckDBAnalyticalSession:
 
         return _PARAM_PATTERN.sub(_replacer, sql), bound
 
+    def _supports_subquery_wrap(self, clean_sql: str) -> bool:
+        """Return True for SELECT / CTE / Subquery / UNION queries wrapable with SELECT * FROM (...) LIMIT."""
+        try:
+            parsed = [e for e in sqlglot.parse(clean_sql, read="duckdb") if e is not None]
+            if parsed and isinstance(
+                parsed[0],
+                (exp.Select, exp.Union, exp.Intersect, exp.Except, exp.Subquery, exp.Values),
+            ):
+                return True
+            if parsed:
+                return False
+        except Exception:
+            pass
+        tokens = sqlglot.tokenize(clean_sql, read="duckdb")
+        first_meaningful = next(
+            (t.text.upper() for t in tokens if t.token_type not in (TokenType.SPACE, TokenType.BREAK, TokenType.COMMENT, TokenType.L_PAREN)),
+            "",
+        )
+        return first_meaningful in ("SELECT", "WITH", "VALUES", "FROM")
+
+    def _execute_to_polars(
+        self, sql: str, params: Optional[List[Any]] = None
+    ) -> pl.DataFrame:
+        """Execute SQL with an interrupt timer so runaway queries fail cleanly instead of hanging."""
+        timer = threading.Timer(self.query_timeout_seconds, self.conn.interrupt)
+        timer.daemon = True
+        timer.start()
+        try:
+            cursor = self.conn.execute(sql, params) if params else self.conn.execute(sql)
+            return _cursor_to_polars(cursor)
+        except duckdb.InterruptException as ie:
+            raise TimeoutError(
+                f"Analytical query exceeded the {self.query_timeout_seconds:.0f}s execution timeout."
+            ) from ie
+        finally:
+            timer.cancel()
+
     def execute_read_query(
         self, sql: str, params: Optional[List[Any]] = None, max_rows: Optional[int] = None
     ) -> List[Dict[str, Any]]:
         """Execute read-only SQL and return serialized record dictionaries."""
         self.validate_sql_safety(sql)
         clean_sql = sql.rstrip(";").strip()
-        capped_limit = min(max_rows, 1000) if (max_rows is not None and max_rows > 0) else None
-        first_token = clean_sql.split()[0].upper()
+        capped_limit = min(max_rows, 5000) if (max_rows is not None and max_rows > 0) else 5000
 
-        if capped_limit and first_token in ("SELECT", "WITH", "VALUES", "FROM"):
+        if self._supports_subquery_wrap(clean_sql):
             wrapped_sql = f"SELECT * FROM ({clean_sql}) AS _subquery LIMIT {capped_limit}"
         else:
             wrapped_sql = clean_sql
 
         try:
-            cursor = self.conn.execute(wrapped_sql, params) if params else self.conn.execute(wrapped_sql)
-            result_pl = _cursor_to_polars(cursor)
-            if capped_limit:
-                result_pl = result_pl.head(capped_limit)
+            result_pl = self._execute_to_polars(wrapped_sql, params)
+            result_pl = result_pl.head(capped_limit)
             return _serialize_records(result_pl)
         except Exception as e:
             logger.error("DuckDB query execution error: %s | Query: %s", e, sql)
@@ -427,16 +494,12 @@ class DuckDBAnalyticalSession:
 
         clean_sql = processed_sql.rstrip(";").strip()
         capped_limit = max(1, min(max_rows, max_cap))
-        first_token = sqlglot.tokenize(clean_sql, read="duckdb")[0].text.upper()
-        supports_subquery_wrap = first_token in ("SELECT", "WITH", "VALUES", "FROM")
-
-        if supports_subquery_wrap:
+        if self._supports_subquery_wrap(clean_sql):
             wrapped_sql = f"SELECT * FROM ({clean_sql}) AS _subquery LIMIT {capped_limit + 1}"
         else:
             wrapped_sql = clean_sql
 
-        cursor = self.conn.execute(wrapped_sql, bound_params) if bound_params else self.conn.execute(wrapped_sql)
-        result_pl = _cursor_to_polars(cursor)
+        result_pl = self._execute_to_polars(wrapped_sql, bound_params or None)
         capped = result_pl.height > capped_limit
         if capped:
             result_pl = result_pl.head(capped_limit)

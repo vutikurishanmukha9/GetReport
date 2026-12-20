@@ -21,7 +21,7 @@ function TrustLedgerColumnRow({
 
   return (
     <div
-      className={`border rounded-2xl transition-all duration-200 ${
+      className={`border rounded-lg transition-all duration-200 ${
         isExpanded ? "border-primary bg-primary/5" : "border-border/80 bg-card hover:bg-muted/20"
       }`}
     >
@@ -47,7 +47,7 @@ function TrustLedgerColumnRow({
             {columnScore.overall.toFixed(0)}%
           </span>
           {hasIssues && (
-            <Badge variant="secondary" className="bg-amber-500/10 text-amber-400 border border-amber-500/30 h-5 px-2 rounded-full text-[9px] font-mono">
+            <Badge variant="secondary" className="bg-warning/10 text-warning border border-warning/40 h-5 px-2 rounded-full text-[9px] font-mono">
               {columnScore.issues.length} alert{columnScore.issues.length > 1 ? "s" : ""}
             </Badge>
           )}
@@ -60,7 +60,7 @@ function TrustLedgerColumnRow({
       </button>
 
       {isExpanded && (
-        <div className="p-4 border-t border-border/60 space-y-3 font-mono text-xs animate-in slide-in-from-top-1 duration-200">
+        <div className="p-4 border-t border-border/60 space-y-3 font-mono text-xs slide-in-from-top-1 duration-200">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-muted/20 p-3 rounded-xl">
             <div className="space-y-0.5">
               <span className="text-[10px] text-muted-foreground uppercase">Completeness</span>
@@ -81,18 +81,18 @@ function TrustLedgerColumnRow({
           </div>
 
           {hasIssues && (
-            <div className="rounded-2xl bg-gradient-to-b from-amber-500/[0.05] via-zinc-900/60 to-zinc-950/80 border border-amber-500/30 p-3.5 space-y-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md">
+            <div className="rounded-lg border border-warning/40 p-3.5 space-y-2.5 bg-warning/[0.05]">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center shrink-0 shadow-[0_0_8px_rgba(245,158,11,0.25)]">
+                  <span className="w-5 h-5 rounded-md bg-warning/20 text-warning border border-warning/40 flex items-center justify-center shrink-0">
                     <AlertTriangle className="h-3 w-3 stroke-[2.4]" />
                   </span>
-                  <span className="text-xs font-semibold text-zinc-100 font-sans tracking-tight">
+                  <span className="text-xs font-semibold text-foreground font-sans tracking-tight">
                     Identified Quality Flags
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(245,158,11,0.9)] animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-warning/20 text-warning border border-warning/40">
+                  <span className="w-1.5 h-1.5 rounded-full bg-warning/10 animate-pulse" />
                   {columnScore.issues.length} Flagged
                 </span>
               </div>
@@ -100,10 +100,10 @@ function TrustLedgerColumnRow({
                 {columnScore.issues.map((issueStr) => (
                   <span
                     key={`col-issue-${columnScore.column}-${issueStr}`}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium text-stone-800 bg-stone-100/90 hover:bg-stone-200/90 border border-stone-300 hover:border-amber-500/50 shadow-xs dark:text-zinc-100 dark:bg-zinc-900/90 dark:hover:bg-zinc-800/90 dark:border-white/10 dark:hover:border-amber-400/50 dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] hover:shadow-[0_0_14px_rgba(245,158,11,0.2)] transition-all duration-200 select-none cursor-default"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium text-foreground bg-muted hover:bg-accent border border-border hover:border-warning/40 transition-all duration-200 select-none cursor-default"
                   >
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 shadow-[0_0_6px_rgba(245,158,11,0.8)]" />
-                    <span className="font-sans tracking-tight text-stone-800 dark:text-zinc-200">{issueStr}</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-warning/10" />
+                    <span className="font-sans tracking-tight text-foreground">{issueStr}</span>
                   </span>
                 ))}
               </div>
@@ -143,7 +143,7 @@ export function TrustLedgerTab({
   }, [confidence?.columns, ledgerSearch, ledgerGradeFilter]);
 
   return (
-    <Card className="border border-border bg-card shadow-premium rounded-3xl p-6">
+    <Card className="border border-border bg-card rounded-lg p-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>
           <h3 className="text-lg font-display font-bold text-foreground">Column Trust Ledger</h3>
@@ -157,7 +157,7 @@ export function TrustLedgerTab({
               onClick={() => setLedgerGradeFilter("all")}
               className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
                 ledgerGradeFilter === "all"
-                  ? "bg-card text-foreground border border-border/80 shadow-xs"
+                  ? "bg-card text-foreground border border-border/80"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -168,7 +168,7 @@ export function TrustLedgerTab({
               onClick={() => setLedgerGradeFilter("A")}
               className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
                 ledgerGradeFilter === "A"
-                  ? "bg-emerald-500/20 text-emerald-800 border border-emerald-500/30 shadow-xs dark:text-emerald-300"
+                  ? "bg-success/20 text-success border border-success/40"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -179,7 +179,7 @@ export function TrustLedgerTab({
               onClick={() => setLedgerGradeFilter("attention")}
               className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all ${
                 ledgerGradeFilter === "attention"
-                  ? "bg-amber-500/20 text-amber-800 border border-amber-500/30 shadow-xs dark:text-amber-300"
+                  ? "bg-warning/20 text-warning border border-warning/40"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >

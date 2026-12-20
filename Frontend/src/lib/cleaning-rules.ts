@@ -44,7 +44,13 @@ export function normalizeRuleAction(rawAction: string): CleaningRule["action"] {
 export function buildSuggestedRules(report?: InspectionReport | null): CleaningRulesMap {
   const initial: CleaningRulesMap = {};
   (report?.issues || []).forEach((issue) => {
-    if (issue.column && issue.column !== "Multiple" && issue.action && issue.action !== "default") {
+    if (
+      issue.column &&
+      issue.column !== "Multiple" &&
+      issue.action &&
+      issue.action !== "default" &&
+      !(issue.column in initial)
+    ) {
       const normalizedAction = normalizeRuleAction(issue.action);
       initial[issue.column] = {
         action: normalizedAction,

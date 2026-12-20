@@ -26,7 +26,14 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from app.services.row_intelligence import RowFlag, RowTriageConfig, RowVerdict, _model_matrix
+from app.services.row_intelligence import (
+    RowFlag,
+    RowTriageConfig,
+    RowVerdict,
+    _blank_mask,
+    _is_email_column,
+    _model_matrix,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +108,7 @@ def _format_layer(
 ) -> None:
     for c in data.columns:
         s = data[c]
-        if roles.get(c) not in ("text", "id") or not _is_text(s.dtype):
+        if roles.get(c) not in ("text", "id") or not _is_text(s.dtype) or _is_email_column(c):
             continue
         blank, ph = _blank_and_placeholder(s, cfg)
         cand = valid & ~blank & ~ph & ~_claimed(info, c, data.height)
@@ -272,6 +279,7 @@ def _conflict_layer(
         info["conflicts_skipped"] = "scikit-learn_not_installed"
         return
 
+    placeholders = cfg.placeholders if data.width >= 3 else frozenset()
     numeric, categorical = _model_matrix(data, roles, valid, cfg)
     targets = [c for c in categorical if 2 <= int(np.unique(categorical[c][valid & (categorical[c] >= 0)]).size) <= cfg.text_max_classes]
     targets = sorted(targets, key=lambda c: int(np.unique(categorical[c][valid]).size))[: cfg.text_max_targets]
@@ -290,7 +298,8 @@ def _conflict_layer(
         known = valid_pos[y[valid_pos] >= 0]
         if known.size < cfg.learned_min_rows:
             continue
-        labels = data[c].filter(pl.Series(valid)).drop_nulls().unique().sort().to_list()
+        b_mask = _blank_mask(data[c], placeholders)
+        labels = data[c].filter(pl.Series(valid & ~b_mask)).unique().sort().to_list()
 
         p, conf, pred = _oof_class_proba(F, y, cat_mask, known, cfg)
         ok = ~np.isnan(p)
@@ -327,7 +336,7 @@ def _conflict_layer(
                 top_share = np.bincount(pred[rows_k]).max() / rows_k.sum()
                 if top_share >= cfg.text_coherent_group:
                     hit &= ~(actual == k)
-        cap = max(1, int(cfg.learned_max_flag_share * known.size))
+        cap = int(cfg.learned_max_flag_share * known.size)
         if hit.sum() > cap:
             order = np.argsort(np.where(hit, p, np.inf))[:cap]
             hit = np.zeros_like(hit)
@@ -364,6 +373,6 @@ def run_text_layer(
             fn(data, roles, valid, cfg, flags, explanations, info)
         except Exception as exc:  # never let a heuristic layer take the pipeline down
             logger.warning("Text layer '%s' failed: %s", name, exc)
-            info["errors"].append(f"{name}: {type(exc).__name__}: {exc}")
+            info["errors"].append(f"{name}: {type(exc).__name__}")
     info.pop("_claimed", None)
     return info

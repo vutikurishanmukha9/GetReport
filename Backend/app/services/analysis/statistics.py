@@ -1,4 +1,5 @@
 from __future__ import annotations
+from typing import Any
 import polars as pl
 import numpy as np
 import logging
@@ -159,7 +160,7 @@ def compute_summary(df: pl.DataFrame, numeric_cols: list[str]) -> dict[str, dict
         logger.error(f"Lazy summary computation failed: {e}")
         return {}
 
-def compute_correlation(df: pl.DataFrame, numeric_cols: list[str]):
+def compute_correlation(df: pl.DataFrame, numeric_cols: list[str], strong_threshold: float = CORRELATION_STRONG_THRESHOLD):
     """
     Pairwise Correlation Engine with sentinel filtering, zero-variance protection,
     and Spearman rank-order correlation inference.
@@ -199,20 +200,19 @@ def compute_correlation(df: pl.DataFrame, numeric_cols: list[str]):
                 col_b = numeric_cols[j]
                 arr_b = cleaned_series[col_b]
 
-                # Pairwise mask where both a and b are valid, finite, not negative sentinels, and within realistic bounds
+                # Pairwise mask where both a and b are valid, finite, and within realistic bounds
                 mask = (
                     np.isfinite(arr_a)
                     & np.isfinite(arr_b)
                     & (~np.isnan(arr_a))
                     & (~np.isnan(arr_b))
-                    & (arr_a > -900)
-                    & (arr_b > -900)
                     & (np.abs(arr_a) < 1e12)
                     & (np.abs(arr_b) < 1e12)
                 )
 
                 val = 0.0
                 spearman_val = 0.0
+                robust_val = None
                 if mask.sum() >= 4:
                     x = arr_a[mask]
                     y = arr_b[mask]
@@ -223,31 +223,68 @@ def compute_correlation(df: pl.DataFrame, numeric_cols: list[str]):
                             r_matrix = np.corrcoef(x, y)
                             v = float(r_matrix[0, 1])
                             val = 0.0 if np.isnan(v) else v
-                            # Spearman via ranking
+                            # Spearman via tie-averaged ranking
                             try:
-                                rx = np.argsort(np.argsort(x)).astype(float)
-                                ry = np.argsort(np.argsort(y)).astype(float)
+                                from scipy.stats import rankdata
+                                rx = rankdata(x, method="average")
+                                ry = rankdata(y, method="average")
                                 sp_matrix = np.corrcoef(rx, ry)
                                 sv = float(sp_matrix[0, 1])
                                 spearman_val = 0.0 if np.isnan(sv) else sv
                             except Exception:
                                 spearman_val = val
 
+                            # If monotonic rank correlation is strong/collinear while extreme unit/decimal typos
+                            # distort raw Pearson, evaluate outlier-trimmed (3*IQR fenced) Pearson correlation.
+                            if abs(spearman_val) >= 0.85 and abs(val) < 0.90 and len(x) >= 20:
+                                try:
+                                    qx1, qx3 = np.percentile(x, [25.0, 75.0])
+                                    qy1, qy3 = np.percentile(y, [25.0, 75.0])
+                                    iqrx = qx3 - qx1
+                                    iqry = qy3 - qy1
+                                    inlier = np.ones(len(x), dtype=bool)
+                                    if iqrx > 0:
+                                        inlier &= (x >= qx1 - 3.0 * iqrx) & (x <= qx3 + 3.0 * iqrx)
+                                    if iqry > 0:
+                                        inlier &= (y >= qy1 - 3.0 * iqry) & (y <= qy3 + 3.0 * iqry)
+                                    if inlier.sum() >= max(10, int(0.80 * len(x))):
+                                        xin, yin = x[inlier], y[inlier]
+                                        if float(np.std(xin)) > 1e-12 and float(np.std(yin)) > 1e-12:
+                                            rv = float(np.corrcoef(xin, yin)[0, 1])
+                                            if not np.isnan(rv):
+                                                robust_val = rv
+                                except Exception:
+                                    pass
+
+                effective_val = (
+                    robust_val
+                    if (
+                        robust_val is not None
+                        and abs(robust_val) >= strong_threshold
+                        and abs(robust_val) > abs(val) + 0.15
+                    )
+                    else val
+                )
+
                 corr_dict[col_a][col_b] = round(val, 4)
                 corr_dict[col_b][col_a] = round(val, 4)
 
-                # Pearson threshold filter for strong correlations
-                if abs(val) >= CORRELATION_STRONG_THRESHOLD:
-                    is_collinear = abs(val) >= 0.90
-                    strong_pairs.append({
+                # Always enforce |r_value| >= strong_threshold invariant on strong_pairs
+                if abs(effective_val) >= strong_threshold:
+                    is_collinear = abs(effective_val) >= 0.90 or abs(spearman_val) >= 0.90
+                    dir_score = effective_val if abs(effective_val) >= abs(spearman_val) else spearman_val
+                    pair_entry = {
                         "column_a": col_a,
                         "column_b": col_b,
-                        "r_value": round(val, 4),
+                        "r_value": round(effective_val, 4),
                         "spearman_rho": round(spearman_val, 4),
-                        "direction": "positive" if val > 0 else "negative",
-                        "strength": "very strong" if abs(val) >= 0.9 else "strong",
+                        "direction": "positive" if dir_score > 0 else "negative",
+                        "strength": "very strong" if is_collinear else "strong",
                         "is_multicollinear": is_collinear,
-                    })
+                    }
+                    if robust_val is not None:
+                        pair_entry["pearson_raw"] = round(val, 4)
+                    strong_pairs.append(pair_entry)
 
         return corr_dict, strong_pairs
 

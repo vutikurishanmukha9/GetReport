@@ -254,8 +254,16 @@ def rank_insights(analysis_results: Dict[str, Any]) -> List[RankedInsight]:
     # -------------------------------------------------------
     ts_data = analysis_results.get("time_series_analysis", {})
     if ts_data and ts_data.get("has_time_series"):
-        # Check for structural shift / drift
-        drift_events = ts_data.get("drift_detected", [])
+        # Check for structural shift / drift (both legacy drift_detected and canonical changepoints dict)
+        drift_events = list(ts_data.get("drift_detected", []) or [])
+        changepoints_map = ts_data.get("changepoints") or {}
+        if isinstance(changepoints_map, dict) and not drift_events:
+            for col, cps in changepoints_map.items():
+                if isinstance(cps, list):
+                    for cp in cps[:1]:
+                        if isinstance(cp, dict) and cp.get("change_pct") is not None:
+                            drift_events.append({"column": col, "shift_pct": float(cp["change_pct"]), **cp})
+
         for drift in drift_events[:2]:
             col = drift.get("column", "")
             shift_pct = drift.get("shift_pct", 0.0)
@@ -278,16 +286,32 @@ def rank_insights(analysis_results: Dict[str, Any]) -> List[RankedInsight]:
                     evidence=drift
                 ))
 
-        for col, analysis in ts_data.get("analyses", {}).items():
-            trend = analysis.get("trend", {})
+        # Support both legacy "analyses" and canonical "trends" from analyze_time_series
+        ts_trends: Dict[str, Any] = {}
+        if isinstance(ts_data.get("analyses"), dict):
+            for col, analysis in ts_data["analyses"].items():
+                if isinstance(analysis, dict) and isinstance(analysis.get("trend"), dict):
+                    ts_trends[col] = analysis["trend"]
+        if isinstance(ts_data.get("trends"), dict):
+            for col, trend in ts_data["trends"].items():
+                if col not in ts_trends and isinstance(trend, dict):
+                    ts_trends[col] = trend
+
+        strength_map = {"strong": 0.85, "moderate": 0.65, "weak": 0.40}
+        for col, trend in ts_trends.items():
             if trend.get("detected"):
-                strength = trend.get("strength_score", 0.5)
+                raw_strength = trend.get("strength_score")
+                if raw_strength is None:
+                    raw_strength = strength_map.get(str(trend.get("strength", "moderate")).lower(), 0.5)
+                strength = float(raw_strength)
                 direction = trend.get("direction", "upward")
+                if direction == "flat":
+                    continue
                 p_value = trend.get("p_value")
                 col_clean = _humanize_col(col)
-                
+
                 is_significant = p_value is not None and p_value < 0.05
-                
+
                 if direction and direction.lower() in ("upward", "up", "increasing"):
                     desc = (f"{col_clean} shows a consistent growth trajectory over the evaluated period. "
                             f"This upward movement {'is statistically confirmed' if is_significant else 'warrants continued monitoring'}.")
@@ -300,7 +324,7 @@ def rank_insights(analysis_results: Dict[str, Any]) -> List[RankedInsight]:
                     rec = (f"Investigate root causes of the declining {col_clean} and consider "
                            f"corrective interventions before the trend deepens.")
                     title = f"Declining Trend in {col_clean}"
-                
+
                 insights.append(RankedInsight(
                     type="trend",
                     title=title,

@@ -69,7 +69,7 @@ class SupervisedAutoMLService:
 
         # 3. Preprocess and split
         try:
-            X_train, X_test, y_train, y_test, feature_names, _ = self.preprocessor.prepare_and_split(
+            X_train, X_test, y_train, y_test, feature_names, split_meta = self.preprocessor.prepare_and_split(
                 df, target_col, task_type
             )
         except Exception as e:
@@ -130,5 +130,6 @@ class SupervisedAutoMLService:
             leaderboard=leaderboard,
             key_drivers=key_drivers,
             summary=summary,
-            total_execution_time_sec=total_time
+            total_execution_time_sec=total_time,
+            preprocessor_meta=split_meta.get("preprocessor_meta", {}) if isinstance(split_meta, dict) else {},
         )

@@ -159,14 +159,14 @@ export const ProcessPipeline = ({
             exit={{ opacity: 0, y: -15 }}
             transition={{ duration: 0.35, ease: "easeOut" }}
         >
-            <div className="bg-[#FAF8F5] border border-stone-300 dark:bg-[#0c0d12]/95 dark:border-white/10 shadow-sm dark:shadow-tactile rounded-3xl overflow-hidden flex flex-col backdrop-blur-xl">
+            <div className="bg-card border border-border rounded-lg overflow-hidden flex flex-col">
                 
                 {/* Header Section */}
-                <div className="px-6 pt-5 pb-4 border-b border-stone-200 dark:border-white/[0.08] flex items-center justify-between bg-stone-100/70 dark:bg-white/[0.02]">
+                <div className="px-6 pt-5 pb-4 border-b border-border flex items-center justify-between bg-muted">
                     <div className="flex items-center gap-3">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary border border-primary/20 shadow-premium">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary border border-primary/20">
                             {isComplete ? (
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 animate-pulse" />
+                                <CheckCircle2 className="w-4 h-4 text-success" />
                             ) : (
                                 <Loader2 className="w-4 h-4 animate-spin" />
                             )}
@@ -178,7 +178,8 @@ export const ProcessPipeline = ({
                             </p>
                         </div>
                     </div>
-                    <div className="flex text-right">
+                    <div className="flex text-right" role="progressbar" aria-label="Dataset processing"
+                        aria-valuemin={0} aria-valuemax={100} aria-valuenow={displayProgress}>
                         <span className="text-2xl font-display font-semibold tracking-tight tabular-nums text-foreground">
                             {displayProgress}
                             <span className="text-sm text-muted-foreground ml-0.5 font-mono">%</span>
@@ -197,13 +198,13 @@ export const ProcessPipeline = ({
                 </div>
  
                 {/* Live Status Subtext Line */}
-                <div className="border-t border-stone-200 bg-stone-100/90 dark:border-white/[0.08] dark:bg-[#08090d] px-6 py-3.5 flex items-center gap-3 font-sans">
+                <div className="border-t border-border bg-muted px-6 py-3.5 flex items-center gap-3 font-sans">
                     {/* Live indicator */}
                     {!isComplete && (
                         <Loader2 className="w-3.5 h-3.5 text-primary animate-spin shrink-0" />
                     )}
                     {isComplete && (
-                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                         <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
                     )}
                     
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between w-full gap-1 sm:gap-4">
@@ -211,7 +212,7 @@ export const ProcessPipeline = ({
                             <span className="font-display font-bold text-foreground">
                                 {isComplete ? "Completed" : "Currently running:"}
                             </span>
-                            <span className="text-muted-foreground font-mono text-xs truncate max-w-[200px] sm:max-w-[300px]">
+                            <span className="break-words text-xs text-muted-foreground" role="status">
                                 {message || `processing ${activeStage.label.toLowerCase()}…`}
                             </span>
                         </div>
@@ -252,14 +253,6 @@ function SaaSStepper({ stages }: { stages: PipelineStage[] }) {
                                         }}
                                         transition={{ duration: 0.6, ease: "easeInOut" }}
                                     />
-                                    {/* Shimmer pulse for active running line */}
-                                    {stage.status === "active" && stages[i + 1]?.status !== "active" && (
-                                        <m.div
-                                            className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white/30 to-transparent"
-                                            animate={{ x: ["-100%", "300%"] }}
-                                            transition={{ repeat: Infinity, duration: 1.5, ease: "linear" }}
-                                        />
-                                    )}
                                 </div>
                             </div>
                         )}
@@ -287,7 +280,7 @@ function StepNode({ stage }: { stage: PipelineStage }) {
                             key="completed"
                             initial={{ scale: 0.5, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
-                            className="text-emerald-500 bg-emerald-500/10 rounded-full p-0.5"
+                            className="text-success bg-success/10 rounded-full p-0.5"
                         >
                             <CheckCircle2 className="w-4 h-4" />
                         </m.div>
@@ -300,7 +293,7 @@ function StepNode({ stage }: { stage: PipelineStage }) {
                             className="relative flex items-center justify-center"
                         >
                             <div className="absolute inset-0 rounded-full bg-primary/20 blur-sm" />
-                            <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(255,255,255,0.4)] relative z-10" />
+                            <div className="w-2.5 h-2.5 rounded-full bg-primary relative z-10" />
                         </m.div>
                     )}
                     {isError && (
@@ -308,7 +301,7 @@ function StepNode({ stage }: { stage: PipelineStage }) {
                             key="error"
                             initial={{ scale: 0.5, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
-                            className="w-2.5 h-2.5 rounded-full bg-destructive shadow-[0_0_8px_rgba(239,68,68,0.8)]"
+                            className="w-2.5 h-2.5 rounded-full bg-destructive"
                         />
                     )}
                     {stage.status === "pending" && (
@@ -324,7 +317,7 @@ function StepNode({ stage }: { stage: PipelineStage }) {
 
             {/* Label & Icon */}
             <div className={`flex items-center gap-1.5 transition-colors duration-300
-                ${isCompleted ? "text-emerald-400 font-medium" :
+                ${isCompleted ? "text-success font-medium" :
                   isActive ? "text-foreground font-display font-bold" :
                   isError ? "text-destructive font-semibold" :
                   "text-muted-foreground/60 font-medium"}
@@ -354,18 +347,18 @@ function VerticalStepper({ stages }: { stages: PipelineStage[] }) {
                             {/* Vertical Status Indicator */}
                             <div className="relative flex items-center justify-center w-6 h-6 shrink-0 bg-card rounded-full">
                                 {isCompleted && (
-                                    <div className="text-emerald-500 bg-emerald-500/10 rounded-full p-0.5 animate-in fade-in duration-200">
+                                    <div className="text-success bg-success/10 rounded-full p-0.5 duration-200">
                                         <CheckCircle2 className="w-4 h-4" />
                                     </div>
                                 )}
                                 {isActive && (
                                     <div className="relative flex items-center justify-center">
                                         <div className="absolute inset-0 rounded-full bg-primary/20 blur-sm" />
-                                        <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(255,255,255,0.4)] relative z-10" />
+                                        <div className="w-2.5 h-2.5 rounded-full bg-primary relative z-10" />
                                     </div>
                                 )}
                                 {isError && (
-                                    <div className="w-2.5 h-2.5 rounded-full bg-destructive shadow-[0_0_8px_rgba(239,68,68,0.8)]" />
+                                    <div className="w-2.5 h-2.5 rounded-full bg-destructive" />
                                 )}
                                 {stage.status === "pending" && (
                                     <div className="w-2 h-2 rounded-full border border-muted-foreground/30 bg-card" />
@@ -373,7 +366,7 @@ function VerticalStepper({ stages }: { stages: PipelineStage[] }) {
                             </div>
 
                              <span className={`text-sm tracking-tight transition-colors duration-300
-                                ${isCompleted ? "text-emerald-400 font-medium" :
+                                ${isCompleted ? "text-success font-medium" :
                                 isActive ? "text-foreground font-display font-bold" :
                                 isError ? "text-destructive font-semibold" :
                                 "text-muted-foreground/60 font-medium"}

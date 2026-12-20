@@ -14,7 +14,7 @@ export function StatisticalAuditTab({ analysis }: { analysis: AnalysisResult }) 
   return (
     <div className="grid gap-6 md:grid-cols-2">
       {hasAdvancedStats && (
-        <Card className="border border-border bg-card shadow-premium rounded-3xl">
+        <Card className="border border-border bg-card rounded-lg">
           <CardHeader className="border-b border-border pb-3">
             <CardTitle className="text-base font-display font-bold text-foreground">
               Distribution Shape (Moments)
@@ -39,7 +39,7 @@ export function StatisticalAuditTab({ analysis }: { analysis: AnalysisResult }) 
                     {isSkewed && (
                       <Badge
                         variant="secondary"
-                        className="bg-amber-500/10 text-amber-400 border border-amber-500/30 rounded-lg text-[10px]"
+                        className="bg-warning/10 text-warning border border-warning/40 rounded-lg text-[10px]"
                       >
                         skew: {stats.skewness.toFixed(2)}
                       </Badge>
@@ -66,7 +66,7 @@ export function StatisticalAuditTab({ analysis }: { analysis: AnalysisResult }) 
       )}
 
       {analysis.multicollinearity && (
-        <Card className="border border-border bg-card shadow-premium rounded-3xl">
+        <Card className="border border-border bg-card rounded-lg">
           <CardHeader className="border-b border-border pb-3">
             <CardTitle className="text-base font-display font-bold text-foreground">
               Multicollinearity &amp; Redundancy
@@ -93,7 +93,7 @@ export function StatisticalAuditTab({ analysis }: { analysis: AnalysisResult }) 
                     </span>
                     <Badge
                       variant="destructive"
-                      className="h-4.5 text-[9px] px-2 rounded-full bg-rose-950/40 text-rose-400 border border-rose-500/30 uppercase font-bold"
+                      className="h-4.5 text-[9px] px-2 rounded-full bg-destructive/40 text-destructive border border-destructive/40 uppercase font-bold"
                     >
                       High Collinearity
                     </Badge>
@@ -110,7 +110,7 @@ export function StatisticalAuditTab({ analysis }: { analysis: AnalysisResult }) 
       )}
 
       {analysis.time_series_analysis?.has_time_series && (
-        <Card className="md:col-span-2 border border-border bg-card shadow-premium rounded-3xl">
+        <Card className="md:col-span-2 border border-border bg-card rounded-lg">
           <CardHeader className="border-b border-border pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-base font-display font-bold text-foreground">

@@ -373,7 +373,12 @@ def _get_role_adaptive_weights(col_name: str, dtype: pl.DataType, n_unique: int,
     All weights strictly sum to 1.0.
     """
     col_lower = col_name.lower()
-    is_id = any(p in col_lower for p in ["_id", "id", "uuid", "guid", "pk", "key", "code"]) or (n_rows > 50 and n_unique / n_rows > 0.98)
+    is_id = bool(
+        re.search(r"(?:^|_)id(?:$|_)", col_lower)
+        or any(p in col_lower for p in ["uuid", "guid", "pk", "code"])
+        or col_lower in ("key",)
+        or col_lower.endswith(("_key", "_pk"))
+    ) or (n_rows > 50 and n_unique / n_rows > 0.98)
     is_date = any(p in col_lower for p in ["date", "time", "timestamp", "created_at", "updated_at"]) or dtype in (pl.Date, pl.Datetime)
     is_numeric = dtype in (pl.Int64, pl.Float64, pl.Int32, pl.Float32, pl.Int16, pl.Int8, pl.UInt64, pl.UInt32)
     

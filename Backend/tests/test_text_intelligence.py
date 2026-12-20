@@ -169,7 +169,8 @@ def test_a_failing_technique_is_isolated_and_reported(dirty, monkeypatch):
 
     monkeypatch.setattr(ti, "_variant_layer", boom)
     r = triage_rows(dirty)
-    assert any("variants: RuntimeError" in e for e in r.learned["text"]["errors"])
+    assert "variants: RuntimeError" in r.learned["text"]["errors"]
+    assert "synthetic failure" not in str(r.learned["text"]["errors"])
     assert r.cell_mask("format_violation").sum() > 0                            # other techniques still ran
 
 

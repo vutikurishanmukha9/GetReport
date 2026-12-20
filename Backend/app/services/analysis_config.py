@@ -21,10 +21,10 @@ class AnalysisConfig(BaseModel):
     enable_smart_schema: bool = True
     
     # ─── Thresholds ──────────────────────────────────────────────────────────
-    correlation_strong_threshold: float = 0.7
-    outlier_iqr_multiplier: float = 1.5
-    min_distinct_for_categorical: int = 2
-    max_distinct_for_categorical: int = 50  # Max categories to analyze specifically
+    correlation_strong_threshold: float = Field(0.7, ge=0, le=1)
+    outlier_iqr_multiplier: float = Field(1.5, gt=0, allow_inf_nan=False)
+    min_distinct_for_categorical: int = Field(2, ge=1)
+    max_distinct_for_categorical: int = Field(50, ge=1)  # Max categories to analyze specifically
     
     # ─── Domain Context ──────────────────────────────────────────────────────
     domain: DomainType = "general"
@@ -71,4 +71,4 @@ class AnalysisConfig(BaseModel):
                 max_distinct_for_categorical=100, # Marketing often has many segments/campaigns
             )
 
-        return cls(domain="general")
+        return cls(domain="sales" if domain == "sales" else "general")

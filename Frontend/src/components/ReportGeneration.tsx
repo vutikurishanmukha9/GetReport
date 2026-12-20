@@ -17,7 +17,6 @@ import type { AppStep } from "@/pages/Workspace";
 import type {
   AnalysisResult,
   Charts,
-  ConfidenceScores,
   DatasetInfo,
   InsightResult,
 } from "@/types/api";
@@ -97,36 +96,6 @@ function buildFallbackHiplotPayload(info: DatasetInfo): HiPlotPayload | null {
   };
 }
 
-function buildFallbackConfidenceScores(info: DatasetInfo): ConfidenceScores {
-  return {
-    dataset_grade: "B",
-    dataset_confidence: 82.5,
-    high_confidence_count: info.columns.length,
-    low_confidence_count: 0,
-    critical_issues: [],
-    ml_readiness: undefined,
-    columns: info.columns.map((col) => {
-      const missing = info.missing_values[col] || { count: 0, percentage: 0 };
-      const completeness = 100 - missing.percentage;
-      let grade = "A";
-      if (completeness < 50) grade = "F";
-      else if (completeness < 75) grade = "C";
-      else if (completeness < 90) grade = "B";
-
-      return {
-        column: col,
-        completeness,
-        consistency: 92,
-        validity: 95,
-        stability: 88,
-        overall: (completeness + 92 + 95 + 88) / 4,
-        grade,
-        issues: missing.count > 0 ? [`${missing.count} missing rows`] : [],
-      };
-    }),
-  };
-}
-
 function buildChartTabsList(charts: Charts, hiplotPayload: HiPlotPayload | null) {
   const list = [];
   if (charts.correlation_heatmap) {
@@ -191,14 +160,10 @@ export const ReportGeneration = ({
     return buildFallbackHiplotPayload(info);
   }, [info, pdfFlow.remoteHiplotPayload]);
 
-  const fallbackConfidenceScores = useMemo(() => buildFallbackConfidenceScores(info), [info]);
-
-  const confidence =
-    analysis?.confidence_scores && Array.isArray(analysis.confidence_scores.columns)
-      ? analysis.confidence_scores
-      : fallbackConfidenceScores;
-  const datasetGrade = confidence?.dataset_grade ?? "B";
-  const datasetConfidence = confidence?.dataset_confidence ?? 82.5;
+  const scores = analysis?.confidence_scores;
+  const confidence = scores && Array.isArray(scores.columns) && Number.isFinite(scores.dataset_confidence)
+    ? scores
+    : undefined;
   const chartTabsList = useMemo(() => buildChartTabsList(charts, hiplotPayload), [charts, hiplotPayload]);
 
   if (step !== "complete") {
@@ -213,14 +178,12 @@ export const ReportGeneration = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in zoom-in-95 duration-400">
+    <div className="max-w-7xl mx-auto space-y-8 duration-400">
       <ReportHeroBanner
         filename={filename}
         info={info}
         analysis={analysis}
         confidence={confidence}
-        datasetGrade={datasetGrade}
-        datasetConfidence={datasetConfidence}
         isDownloadingPdf={pdfFlow.isDownloadingPdf}
         isDeletingExtract={pdfFlow.isDeletingExtract}
         onDownloadPdf={() => void pdfFlow.downloadFile()}
@@ -230,7 +193,7 @@ export const ReportGeneration = ({
       />
 
       <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-full">
-        <TabsList className="h-auto w-full bg-[#EDE8DE] border border-[#DCD6C9] dark:bg-[#0c0d12]/95 dark:border-white/10 p-1.5 rounded-2xl mb-6 shadow-sm flex flex-wrap items-stretch justify-between gap-1.5">
+        <TabsList aria-label="Report sections" className="mb-5 flex h-auto w-full flex-wrap justify-between gap-1 rounded-none border-b bg-transparent p-1">
           <TabsTrigger value="overview" className={MAIN_TAB_TRIGGER_CLASS}>
             <FileText className="h-3.5 w-3.5 shrink-0" />
             <span>Overview</span>
@@ -245,7 +208,7 @@ export const ReportGeneration = ({
           <TabsTrigger value="ledger" className={MAIN_TAB_TRIGGER_CLASS}>
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             <span>Trust Ledger</span>
-            <span className={TAB_COUNT_BADGE_CLASS}>{confidence.columns.length}</span>
+            <span className={TAB_COUNT_BADGE_CLASS}>{confidence?.columns.length ?? "—"}</span>
           </TabsTrigger>
 
           <TabsTrigger value="stats" className={MAIN_TAB_TRIGGER_CLASS}>
@@ -269,11 +232,11 @@ export const ReportGeneration = ({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="space-y-8 animate-in fade-in duration-300">
-          <OverviewTab datasetConfidence={datasetConfidence} info={info} confidence={confidence} />
+        <TabsContent value="overview" className="space-y-8 duration-300">
+          <OverviewTab info={info} confidence={confidence} />
         </TabsContent>
 
-        <TabsContent value="charts" className="space-y-6 animate-in fade-in duration-300">
+        <TabsContent value="charts" className="space-y-6 duration-300">
           <VisualChartsTab
             charts={charts}
             chartTabsList={chartTabsList}
@@ -287,19 +250,19 @@ export const ReportGeneration = ({
           />
         </TabsContent>
 
-        <TabsContent value="ledger" className="space-y-6 animate-in fade-in duration-300">
-          <TrustLedgerTab confidence={confidence} info={info} />
+        <TabsContent value="ledger" className="space-y-6 duration-300">
+          {confidence ? <TrustLedgerTab confidence={confidence} info={info} /> : <p className="p-6 text-muted-foreground">Column confidence scores are unavailable for this audit.</p>}
         </TabsContent>
 
-        <TabsContent value="stats" className="space-y-6 animate-in fade-in duration-300">
+        <TabsContent value="stats" className="space-y-6 duration-300">
           <StatisticalAuditTab analysis={analysis} />
         </TabsContent>
 
-        <TabsContent value="sql" className="space-y-6 animate-in fade-in duration-300">
+        <TabsContent value="sql" className="space-y-6 duration-300">
           <ErrorBoundary fallbackTitle="DuckDB SQL Studio Encountered an Error">
             <Suspense
               fallback={
-                <div className="flex flex-col items-center justify-center p-12 space-y-3 rounded-2xl border border-border bg-card">
+                <div className="flex flex-col items-center justify-center p-12 space-y-3 rounded-lg border border-border bg-card">
                   <Loader2 className="h-7 w-7 text-primary animate-spin" />
                   <span className="text-xs font-mono text-muted-foreground uppercase tracking-widest">
                     Loading DuckDB SQL Studio...
@@ -317,7 +280,7 @@ export const ReportGeneration = ({
           </ErrorBoundary>
         </TabsContent>
 
-        <TabsContent value="export" className="space-y-6 animate-in fade-in duration-300">
+        <TabsContent value="export" className="space-y-6 duration-300">
           <ExportHubTab
             taskId={taskId}
             filename={filename}
@@ -328,7 +291,7 @@ export const ReportGeneration = ({
           />
         </TabsContent>
 
-        <TabsContent value="bi_analytics" className="space-y-6 animate-in fade-in duration-300">
+        <TabsContent value="bi_analytics" className="space-y-6 duration-300">
           <ErrorBoundary fallbackTitle="Interactive BI Studio Encountered an Error">
             <SupersetExploreStudio
               taskId={taskId || undefined}

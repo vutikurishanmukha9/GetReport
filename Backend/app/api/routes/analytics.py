@@ -13,7 +13,8 @@ Provides endpoints for:
 import logging
 import re
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.core.auth import (
@@ -215,33 +216,34 @@ class AggregateRequest(BaseModel):
 @router.get("/datasets")
 async def list_recent_datasets(
     request: Request,
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=100),
     _auth: None = Depends(verify_api_key),
 ):
     """
     Returns recent audited datasets from GetReport jobs for interactive BI exploration.
     Restricts results to the authenticated tenant owner (VULN-IDOR mitigation).
     """
-    from app.db import get_db_connection
+    from app.db import get_async_db_connection
     from app.services.task_manager import title_task_manager
 
     caller_owner_id = get_authenticated_owner_id(request)
 
     try:
-        with get_db_connection() as conn:
+        async with get_async_db_connection() as conn:
             if caller_owner_id:
-                rows = conn.execute(
+                cur = await conn.execute(
                     "SELECT task_id, filename, created_at FROM jobs WHERE status = ? AND owner_id = ? ORDER BY created_at DESC LIMIT ?",
-                    ("completed", caller_owner_id, limit)
-                ).fetchall()
+                    ("completed", caller_owner_id, limit),
+                )
             else:
-                rows = conn.execute(
-                    "SELECT task_id, filename, created_at FROM jobs WHERE status = ? ORDER BY created_at DESC LIMIT ?",
-                    ("completed", limit)
-                ).fetchall()
+                cur = await conn.execute(
+                    "SELECT task_id, filename, created_at FROM jobs WHERE status = ? AND owner_id IS NULL ORDER BY created_at DESC LIMIT ?",
+                    ("completed", limit),
+                )
+            rows = await cur.fetchall()
     except Exception as e:
         logger.warning(f"Unable to query jobs table in list_recent_datasets: {e}")
-        return {"datasets": []}
+        raise HTTPException(status_code=503, detail="Audit history is temporarily unavailable.") from e
 
     datasets = []
     for r in rows:
@@ -252,7 +254,15 @@ async def list_recent_datasets(
             metadata = job.result.get("metadata", {}) if isinstance(job.result.get("metadata"), dict) else {}
             dtypes = info.get("dtypes", {}) if isinstance(info.get("dtypes"), dict) else {}
 
-            raw_cols = info.get("columns", [])
+            analysis = job.result.get("analysis")
+            confidence = analysis.get("confidence_scores") if isinstance(analysis, dict) else None
+            if isinstance(confidence, dict):
+                if isinstance(confidence.get("dataset_grade"), str):
+                    item["grade"] = confidence["dataset_grade"]
+                if isinstance(confidence.get("dataset_confidence"), (int, float)):
+                    item["score"] = confidence["dataset_confidence"]
+
+            raw_cols = info.get("columns")
             if isinstance(raw_cols, list):
                 cols = [str(c) for c in raw_cols]
                 cols_count = len(cols)
@@ -263,7 +273,7 @@ async def list_recent_datasets(
                 cols = [str(k) for k in dtypes.keys()]
                 cols_count = metadata.get("total_columns") or len(cols)
 
-            item["rows"] = info.get("rows") or metadata.get("total_rows") or 0
+            item["rows"] = info.get("rows") if info.get("rows") is not None else metadata.get("total_rows", 0)
             item["columns_count"] = cols_count
             item["columns"] = cols
             item["numeric_columns"] = [
@@ -292,7 +302,8 @@ async def aggregate_dataset_metrics(
     """
     await _get_authorized_analytics_job(request, task_id)
     try:
-        res = superset_service.compute_aggregation(
+        res = await run_in_threadpool(
+            superset_service.compute_aggregation,
             task_id=task_id,
             dimension=body.dimension,
             metric=body.metric,
@@ -321,7 +332,7 @@ async def get_superset_dataset_schema(
     """
     await _get_authorized_analytics_job(request, task_id)
     try:
-        schema = superset_engine.introspect_dataset(task_id)
+        schema = await run_in_threadpool(superset_engine.introspect_dataset, task_id)
         return schema
     except ValueError as ve:
         raise HTTPException(status_code=404, detail=str(ve))
@@ -345,7 +356,7 @@ async def execute_superset_explore_query(
         raise HTTPException(status_code=400, detail="Missing required task_id in explore query.")
     await _get_authorized_analytics_job(request, query.task_id)
     try:
-        result = superset_engine.execute_explore_query(query)
+        result = await run_in_threadpool(superset_engine.execute_explore_query, query)
         return result
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
@@ -369,10 +380,11 @@ async def get_hiplot_exploration_data(
     await _get_authorized_analytics_job(request, task_id)
     try:
         from app.services.hiplot_service import HiPlotDataService
-        df = superset_engine.resolve_dataset_df(task_id)
+        df = await run_in_threadpool(superset_engine.resolve_dataset_df, task_id)
         bounded_rows = max(10, min(max_rows, 5000))
         selected_cols = [c.strip() for c in columns.split(",") if c.strip()] if columns else None
-        return HiPlotDataService.prepare_hiplot_payload(
+        return await run_in_threadpool(
+            HiPlotDataService.prepare_hiplot_payload,
             df,
             max_rows=bounded_rows,
             selected_columns=selected_cols,

@@ -17,7 +17,7 @@ import html
 from app.core.config import settings
 from app.core.limiter import limiter, REPORT_LIMIT
 from app.core.auth import verify_api_key, validate_task_id, check_task_ownership, get_authenticated_owner_id
-from app.services.task_manager import title_task_manager, TaskStatus
+from app.services.task_manager import Job, title_task_manager, TaskStatus
 from app.core.task_dispatcher import dispatch_task
 
 logger = logging.getLogger(__name__)
@@ -106,6 +106,29 @@ async def _get_authorized_job(request: Optional[Request], task_id: str, require_
 
 # ─── PDF Generation & Download ──────────────────────────────────────────────
 
+async def _resolve_report_pdf(job: Job) -> tuple[str, str] | None:
+    """Return the path and download name of a PDF available to this server."""
+    local_path = _validate_report_path(job.report_path) if job.report_path else None
+    if local_path and os.path.isfile(local_path):
+        return local_path, os.path.basename(local_path)
+
+    file_ref = job.result.get("report_file_ref") if isinstance(job.result, dict) else None
+    if file_ref:
+        from app.services.storage import get_storage_provider
+
+        try:
+            path = await run_in_threadpool(lambda: get_storage_provider().get_absolute_path(file_ref))
+        except FileNotFoundError:
+            return None
+        except Exception as exc:
+            logger.warning("Could not access report storage for job %s", job.id, exc_info=True)
+            raise HTTPException(503, "Report storage is temporarily unavailable.") from exc
+        if os.path.isfile(path):
+            filename = os.path.basename(local_path) if local_path else f"{job.id}_report.pdf"
+            return path, filename
+    return None
+
+
 @router.post("/jobs/{task_id}/report")
 @limiter.limit(REPORT_LIMIT)
 async def generate_persistent_report(
@@ -137,12 +160,10 @@ async def get_report_status(
 ):
     """
     Check if the PDF report has been generated and is ready for download.
-    Returns: { status: 'generating' | 'ready' | 'not_started', path?: string }
+    Returns ready with a download link only when the PDF is available.
     """
     job = await _get_authorized_job(request, task_id)
-    report_file_ref = job.result.get("report_file_ref") if isinstance(job.result, dict) else None
-    
-    if (job.report_path and os.path.exists(job.report_path)) or report_file_ref:
+    if await _resolve_report_pdf(job):
         return {"status": "ready", "download_url": f"/api/jobs/{task_id}/report"}
     elif job.report_status == "generating":
         return {"status": "generating"}
@@ -163,35 +184,13 @@ async def download_report(
     Returns 202 if still generating, 200 + file if ready.
     """
     job = await _get_authorized_job(request, task_id)
-    report_file_ref = job.result.get("report_file_ref") if isinstance(job.result, dict) else None
-    if not job.report_path and not report_file_ref:
-        raise HTTPException(404, "Report not found. Generate it first.")
-
-    safe_path = None
-    if job.report_path:
-        # Path traversal guard (VULN-05)
-        safe_path = _validate_report_path(job.report_path)
-        if os.path.exists(safe_path):
-            return FileResponse(
-                safe_path,
-                media_type="application/pdf",
-                filename=_sanitize_download_filename(os.path.basename(safe_path)),
-            )
-
-    if report_file_ref:
-        try:
-            stored_pdf = storage.get_absolute_path(report_file_ref)
-            if os.path.exists(stored_pdf):
-                dl_name = os.path.basename(safe_path) if safe_path else f"{task_id}_report.pdf"
-                return FileResponse(
-                    stored_pdf,
-                    media_type="application/pdf",
-                    filename=_sanitize_download_filename(dl_name),
-                )
-        except Exception as err:
-            logger.warning("Failed to resolve PDF from StorageProvider (%s): %s", report_file_ref, err)
-
-    return JSONResponse(status_code=202, content={"message": "Report is still generating. Try again shortly."})
+    pdf = await _resolve_report_pdf(job)
+    if pdf:
+        path, filename = pdf
+        return FileResponse(path, media_type="application/pdf", filename=_sanitize_download_filename(filename))
+    if job.report_status == "generating":
+        return JSONResponse(status_code=202, content={"message": "Report is still generating. Try again shortly."})
+    raise HTTPException(404, "Report not found. Generate it first.")
 
 
 # ─── Comprehensive PDF (Full Report Generator) ──────────────────────────────
@@ -430,22 +429,27 @@ async def export_cleaned_data_or_report(
             cleaned_file_ref = job.result.get("cleaned_file_ref")
             if not cleaned_file_ref:
                 raise HTTPException(404, "Cleaned dataset is not available for export")
-            file_path = storage.get_absolute_path(cleaned_file_ref)
-            if not os.path.exists(file_path):
-                raise HTTPException(404, "Cleaned dataset source file not found")
 
-            df = load_dataframe(file_path)
+            def _build_export_bytes() -> tuple[bytes, str, str]:
+                file_path = storage.get_absolute_path(cleaned_file_ref)
+                if not os.path.exists(file_path):
+                    raise HTTPException(404, "Cleaned dataset source file not found")
+                if file_path.lower().endswith(".parquet"):
+                    import polars as _pl
+                    df = _pl.read_parquet(file_path)
+                else:
+                    df = load_dataframe(file_path, preserve_values=True)
+                from app.core.factories.exporters import DataExporterFactory
+                format_key = "excel" if clean_fmt in ("excel", "xlsx") else clean_fmt
+                exporter = DataExporterFactory.create_exporter(format_key)
+                temp_path, m_type, suffix = exporter.export(df, filename_base)
+                try:
+                    return temp_path.read_bytes(), m_type, suffix
+                finally:
+                    if temp_path.exists():
+                        temp_path.unlink()
 
-            from app.core.factories.exporters import DataExporterFactory
-
-            format_key = "excel" if clean_fmt in ("excel", "xlsx") else clean_fmt
-            exporter = DataExporterFactory.create_exporter(format_key)
-            temp_path, media_type, ext = exporter.export(df, filename_base)
-            try:
-                content_bytes = temp_path.read_bytes()
-            finally:
-                if temp_path.exists():
-                    temp_path.unlink()
+            content_bytes, media_type, ext = await run_in_threadpool(_build_export_bytes)
 
             return Response(
                 content=content_bytes,
@@ -624,7 +628,7 @@ async def query_dataset_sql(
     from app.services.duckdb_engine import DuckDBSecurityError
 
     job = await _get_authorized_job(request, task_id, require_result=True)
-    file_path = _resolve_job_dataset_path(job)
+    file_path = await run_in_threadpool(_resolve_job_dataset_path, job)
     query_limit = min(body.limit or 500, 1000)
 
     try:
@@ -636,6 +640,8 @@ async def query_dataset_sql(
         }
     except DuckDBSecurityError as se:
         raise HTTPException(403, str(se))
+    except TimeoutError as te:
+        raise HTTPException(408, str(te))
     except Exception as e:
         logger.error("SQL execution error for task %s: %s", task_id, e, exc_info=True)
         raise HTTPException(400, f"DuckDB Query Error: {_sanitize_sql_error(str(e))}")
@@ -657,12 +663,14 @@ async def export_dataset_sql(
         raise HTTPException(400, "Invalid export format. Supported: 'csv', 'json'.")
 
     job = await _get_authorized_job(request, task_id, require_result=True)
-    file_path = _resolve_job_dataset_path(job)
+    file_path = await run_in_threadpool(_resolve_job_dataset_path, job)
 
     try:
         result = await run_in_threadpool(_run_sync_sql_export, file_path, body.sql, body.params)
     except DuckDBSecurityError as se:
         raise HTTPException(403, str(se))
+    except TimeoutError as te:
+        raise HTTPException(408, str(te))
     except Exception as e:
         logger.error("SQL export error for task %s: %s", task_id, e, exc_info=True)
         raise HTTPException(400, f"DuckDB Query Error: {_sanitize_sql_error(str(e))}")
@@ -711,7 +719,7 @@ async def explain_dataset_sql(
     from app.services.duckdb_engine import DuckDBSecurityError
 
     job = await _get_authorized_job(request, task_id, require_result=True)
-    file_path = _resolve_job_dataset_path(job)
+    file_path = await run_in_threadpool(_resolve_job_dataset_path, job)
 
     try:
         explained = await run_in_threadpool(_run_sync_sql_explain, file_path, body.sql, body.params)
@@ -748,7 +756,7 @@ async def get_job_sql_column_profile(
 ):
     """Return instant DuckDB statistical profile (null count, distinct, min/mean/max) for one column."""
     job = await _get_authorized_job(request, task_id, require_result=True)
-    file_path = _resolve_job_dataset_path(job)
+    file_path = await run_in_threadpool(_resolve_job_dataset_path, job)
 
     try:
         profile = await run_in_threadpool(_run_sync_column_profile, file_path, column)
@@ -769,7 +777,7 @@ async def get_job_sql_schema(
 ):
     """Return DuckDB schema introspection for the cached Arrow dataset."""
     job = await _get_authorized_job(request, task_id, require_result=True)
-    file_path = _resolve_job_dataset_path(job)
+    file_path = await run_in_threadpool(_resolve_job_dataset_path, job)
 
     try:
         schema_meta = await run_in_threadpool(_run_sync_sql_schema, file_path)
@@ -807,14 +815,8 @@ async def export_great_expectations_suite(
     if not cleaned_file_ref:
         raise HTTPException(404, "Dataset artifact not found for this job")
 
-    file_path = storage.get_absolute_path(cleaned_file_ref)
-    if not os.path.exists(file_path):
-        raise HTTPException(404, "Dataset file does not exist on storage")
-
-    df = load_dataframe(file_path)
     filename_base = _sanitize_download_filename(job.filename or "dataset")
     suite_name = f"{filename_base}_suite"
-
     quality_info = job.result.get("info")
     issue_ledger_data = job.result.get("issue_ledger", {})
     approved_issues = [
@@ -823,11 +825,22 @@ async def export_great_expectations_suite(
         if issue.get("status") == "approved"
     ]
 
-    exporter = GreatExpectationsSuiteExporter(suite_name=suite_name)
-    suite = exporter.generate_suite_from_polars(
-        df, quality_report=quality_info, approved_issues=approved_issues
-    )
-    suite_json = exporter.export_json(suite)
+    def _build_gx_suite() -> str:
+        file_path = storage.get_absolute_path(cleaned_file_ref)
+        if not os.path.exists(file_path):
+            raise HTTPException(404, "Dataset file does not exist on storage")
+        if file_path.lower().endswith(".parquet"):
+            import polars as _pl
+            df = _pl.read_parquet(file_path)
+        else:
+            df = load_dataframe(file_path, preserve_values=True)
+        exporter = GreatExpectationsSuiteExporter(suite_name=suite_name)
+        suite = exporter.generate_suite_from_polars(
+            df, quality_report=quality_info, approved_issues=approved_issues
+        )
+        return exporter.export_json(suite)
+
+    suite_json = await run_in_threadpool(_build_gx_suite)
 
     return Response(
         content=suite_json,
@@ -951,7 +964,7 @@ async def execute_sandboxed_python(
     Executes Python/Polars analysis code in a secure AST-sandboxed runtime.
     Captures stdout/stderr, generated plots (base64 PNG), and execution metrics.
     """
-    if not getattr(settings, "ENABLE_CODE_EXECUTION", False):
+    if not settings.local_code_execution_allowed:
         raise HTTPException(
             status_code=403,
             detail="Arbitrary code execution is disabled in this environment for security.",
@@ -972,7 +985,7 @@ async def execute_sandboxed_python(
     if not os.path.exists(file_path):
         raise HTTPException(404, "Dataset file does not exist on storage")
 
-    df = await run_in_threadpool(load_dataframe, file_path)
+    df = await run_in_threadpool(load_dataframe, file_path, preserve_values=True)
     agent = SandboxedAnalystAgent(timeout_seconds=body.timeout_seconds or 10)
     result = await run_in_threadpool(agent.execute_polars, body.code, df)
 
@@ -1004,11 +1017,11 @@ async def derive_virtual_concept(
     import io
 
     storage = get_storage_provider()
-    file_path = storage.get_absolute_path(cleaned_file_ref)
+    file_path = await run_in_threadpool(storage.get_absolute_path, cleaned_file_ref)
     if not os.path.exists(file_path):
         raise HTTPException(404, "Dataset file does not exist on storage")
 
-    df = await run_in_threadpool(load_dataframe, file_path)
+    df = await run_in_threadpool(load_dataframe, file_path, preserve_values=True)
 
     # Load or initialize DAG
     dag_data = job.result.get("transformation_dag")
@@ -1037,11 +1050,14 @@ async def derive_virtual_concept(
         logger.error(f"Concept derivation failed for task {task_id}: {err}", exc_info=True)
         raise HTTPException(500, "Concept derivation failed due to an internal server error.")
 
-    # Write augmented DataFrame back to storage
-    buffer = io.BytesIO()
-    new_df.write_parquet(buffer)
-    buffer.seek(0)
-    updated_file_ref = storage.save_upload(buffer, f"cleaned_{task_id}.parquet")
+    # Write augmented DataFrame back to storage off the event loop
+    def _save_augmented_parquet() -> str:
+        buf = io.BytesIO()
+        new_df.write_parquet(buf)
+        buf.seek(0)
+        return storage.save_upload(buf, f"cleaned_{task_id}.parquet")
+
+    updated_file_ref = await run_in_threadpool(_save_augmented_parquet)
 
     # Update job result
     job.result["cleaned_file_ref"] = updated_file_ref
@@ -1066,32 +1082,36 @@ async def derive_virtual_concept(
         "expression": node.parameters.get("expression"),
     })
 
-    await title_task_manager.update_result_async(task_id, job.result)
+    stale_graph_ref = job.result.get("graph_file_ref")
+    job.result["graph_file_ref"] = None  # invalidate legacy disk graphs as part of the same commit
+    await title_task_manager.update_result_async(task_id, job.result, expected_version=job.version)
 
     # Invalidate & prewarm BI engine cache + invalidate knowledge graph & RAG index
     try:
         from app.services.superset_engine import superset_engine
-        new_abs_path = storage.get_absolute_path(updated_file_ref)
-        superset_engine.invalidate_task(task_id, new_abs_path)
-        superset_engine.prewarm_dataset(
-            task_id=task_id,
-            file_ref=updated_file_ref,
-            df=new_df,
-            file_path=new_abs_path,
-        )
+        new_abs_path = await run_in_threadpool(storage.get_absolute_path, updated_file_ref)
+
+        def _refresh_bi_cache():
+            superset_engine.invalidate_task(task_id, new_abs_path)
+            superset_engine.prewarm_dataset(
+                task_id=task_id,
+                file_ref=updated_file_ref,
+                df=new_df,
+                file_path=new_abs_path,
+            )
+
+        await run_in_threadpool(_refresh_bi_cache)
     except Exception as bi_err:
         logger.warning("BI cache refresh after concept derivation failed: %s", bi_err)
 
     try:
         from app.services.rag_service import rag_service
-        stale_graph_ref = job.result.pop("graph_file_ref", None)
         if stale_graph_ref:
             try:
-                storage.delete(stale_graph_ref)
-                await title_task_manager.update_result_async(task_id, job.result)
+                await run_in_threadpool(storage.delete, stale_graph_ref)
             except Exception:
                 pass
-        rag_service.invalidate_task_cache(task_id)
+        await run_in_threadpool(rag_service.invalidate_task_cache, task_id)
         import asyncio
         concept_text = (
             f"[Derived Virtual Concept - {body.concept_name}]\n"
@@ -1099,7 +1119,7 @@ async def derive_virtual_concept(
             f"- Expression: {node.parameters.get('expression', '')}\n"
             f"- Description: {body.description or 'Derived analytical metric'}"
         )
-        asyncio.create_task(
+        _rag_task = asyncio.create_task(
             asyncio.to_thread(
                 rag_service.ingest_report_blocking,
                 task_id,
@@ -1107,6 +1127,9 @@ async def derive_virtual_concept(
                 {"source": "derived_concept", "concept_name": body.concept_name},
             )
         )
+        from app.core.task_dispatcher import _BACKGROUND_TASKS
+        _BACKGROUND_TASKS.add(_rag_task)
+        _rag_task.add_done_callback(_BACKGROUND_TASKS.discard)
     except Exception as rag_err:
         logger.warning("RAG/Graph cache refresh after concept derivation failed: %s", rag_err)
 

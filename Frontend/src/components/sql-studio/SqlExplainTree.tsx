@@ -29,28 +29,28 @@ function ExplainBranch({
 
   return (
     <div className="space-y-1.5" style={{ marginLeft: depth > 0 ? "16px" : "0px" }}>
-      <div className="rounded-lg border border-stone-200/90 dark:border-white/10 bg-white dark:bg-[#131620] px-3 py-2 space-y-1 shadow-2xs">
+      <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#800000] dark:text-emerald-400">
-            {depth > 0 && <ChevronRight className="h-3 w-3 text-stone-400 dark:text-zinc-500" />}
+          <div className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-brand dark:text-success">
+            {depth > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground" />}
             <span>{node.name}</span>
           </div>
           {node.extra_info?.["Estimated Cardinality"] !== undefined && (
-            <span className="px-1.5 py-0.5 rounded bg-stone-100 dark:bg-white/[0.06] text-[10px] font-mono text-stone-600 dark:text-zinc-400 tabular-nums">
+            <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono text-muted-foreground tabular-nums">
               est. {String(node.extra_info["Estimated Cardinality"])} rows
             </span>
           )}
         </div>
 
         {extraEntries.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] font-mono text-stone-600 dark:text-zinc-400">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] font-mono text-muted-foreground">
             {extraEntries
               .filter(([key]) => key !== "Estimated Cardinality")
               .slice(0, 4)
               .map(([key, val]) => (
                 <div key={key} className="truncate">
-                  <span className="text-stone-400 dark:text-zinc-500">{key}: </span>
-                  <span className="text-stone-800 dark:text-zinc-200">
+                  <span className="text-muted-foreground">{key}: </span>
+                  <span className="text-foreground">
                     {Array.isArray(val) ? val.join(", ") : String(val)}
                   </span>
                 </div>
@@ -69,7 +69,7 @@ function ExplainBranch({
 export function SqlExplainTree({ explainState }: { explainState: SqlExplainState | null }) {
   if (!explainState) {
     return (
-      <div className="rounded-xl border border-stone-300/80 dark:border-white/10 bg-white dark:bg-[#0D0F16] p-8 text-center text-xs font-mono text-stone-500 dark:text-zinc-400">
+      <div className="rounded-xl border border-border bg-card p-8 text-center text-xs font-mono text-muted-foreground">
         Click Explain in the toolbar to inspect DuckDB&apos;s physical operator tree.
       </div>
     );
@@ -78,13 +78,13 @@ export function SqlExplainTree({ explainState }: { explainState: SqlExplainState
   const keyedRoots = buildChildKeys(explainState.plan, "root");
 
   return (
-    <div className="rounded-xl border border-stone-300/90 dark:border-white/10 bg-[#FAF8F5] dark:bg-[#0B0D13] overflow-hidden">
-      <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/10 bg-white dark:bg-[#12151F] flex items-center justify-between text-xs font-mono">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-stone-800 dark:text-zinc-200">
-          <Cpu className="h-3.5 w-3.5 text-[#800000] dark:text-emerald-400" />
+    <div className="rounded-xl border border-border bg-card overflow-hidden">
+      <div className="px-3.5 py-2 border-b border-border bg-card flex items-center justify-between text-xs font-mono">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+          <Cpu className="h-3.5 w-3.5 text-brand dark:text-success" />
           Physical Execution Plan
         </span>
-        <span className="text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
+        <span className="text-[11px] text-success tabular-nums">
           Planned in {explainState.latency_ms}ms
         </span>
       </div>
@@ -95,7 +95,7 @@ export function SqlExplainTree({ explainState }: { explainState: SqlExplainState
             <ExplainBranch key={key} node={rootNode} nodePath={key} depth={0} />
           ))
         ) : (
-          <pre className="p-3 rounded-lg bg-white dark:bg-[#131620] text-[11px] font-mono text-stone-800 dark:text-zinc-200 overflow-x-auto whitespace-pre-wrap">
+          <pre className="p-3 rounded-lg bg-card text-[11px] font-mono text-foreground overflow-x-auto whitespace-pre-wrap">
             {explainState.raw_plan || "Plan output unavailable for this statement type."}
           </pre>
         )}

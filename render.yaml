@@ -15,7 +15,7 @@ services:
     runtime: docker
     dockerfilePath: ./Backend/Dockerfile
     dockerContext: .
-    plan: starter
+    plan: free
     region: oregon
     healthCheckPath: /health
     numInstances: 1
@@ -48,6 +48,18 @@ services:
         value: "0.75"
       - key: STORAGE_TYPE
         value: db
+      - key: POLARS_MAX_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: DUCKDB_MEMORY_LIMIT
+        value: 160MB
+      - key: MAX_ARROW_CACHE_MB
+        value: "96"
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "50"
       - key: MAX_CONTENT_LENGTH
         value: "52428800"
       - key: PYTHONUNBUFFERED

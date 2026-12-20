@@ -24,7 +24,6 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 
 DATA_DIR = Path(os.environ.get("GETREPORT_DATA_DIR", "/mnt/user-data/outputs"))
@@ -54,6 +53,7 @@ def manifest():
 def df():
     if not CSV.exists():
         pytest.skip(f"CSV file not found: {CSV}")
+    import pandas as pd
     return pd.read_csv(CSV, dtype=str, keep_default_na=False, encoding="utf-8-sig")
 
 
@@ -125,6 +125,7 @@ def raw():
 
 
 def num(s):
+    import pandas as pd
     return pd.to_numeric(s.str.replace(r"[^0-9.eE+\-]", "", regex=True), errors="coerce")
 
 

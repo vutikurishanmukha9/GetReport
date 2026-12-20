@@ -394,7 +394,9 @@ def run_kats_time_series_intelligence(
     df: pl.DataFrame,
     time_col: str,
     value_col: str,
-    forecast_horizon: int = 30
+    forecast_horizon: int = 30,
+    _pre_sorted: bool = False,
+    display_time_col: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Unified entry point executing full Kats intelligence pipeline:
@@ -403,7 +405,35 @@ def run_kats_time_series_intelligence(
     3. TSFeatures statistical profiling.
     """
     try:
-        sorted_df = df.select([time_col, value_col]).drop_nulls().sort(time_col)
+        label_col = display_time_col if (display_time_col and display_time_col in df.columns) else time_col
+        if _pre_sorted and time_col in df.columns:
+            select_cols = [time_col, value_col] if label_col == time_col else [time_col, label_col, value_col]
+            sorted_df = df.select(select_cols).drop_nulls(subset=[time_col, value_col])
+        else:
+            sub = df.select([time_col, value_col]).drop_nulls()
+            if sub[time_col].dtype in (pl.Utf8, pl.String, pl.Object):
+                with_dt = sub.with_columns(
+                    pl.coalesce([
+                        pl.col(time_col).str.to_datetime(strict=False),
+                        pl.col(time_col).str.to_date(strict=False).cast(pl.Datetime),
+                    ]).alias("__parsed_dt")
+                )
+                if with_dt["__parsed_dt"].null_count() == with_dt.height and sub.height > 0:
+                    try:
+                        from dateutil.parser import parse as parse_date
+                        parsed_dates = []
+                        for v in sub[time_col].to_list():
+                            try:
+                                parsed_dates.append(parse_date(str(v)) if v else None)
+                            except Exception:
+                                parsed_dates.append(None)
+                        with_dt = sub.with_columns(pl.Series("__parsed_dt", parsed_dates, dtype=pl.Datetime))
+                    except Exception:
+                        pass
+                sorted_df = with_dt.filter(pl.col("__parsed_dt").is_not_null()).sort("__parsed_dt")
+            else:
+                sorted_df = sub.sort(time_col)
+
         if sorted_df.height < 10:
             return {"success": False, "reason": "Insufficient records (< 10 rows)"}
 
@@ -413,9 +443,13 @@ def run_kats_time_series_intelligence(
             step = orig_height // 5000 + 1
             sorted_df = sorted_df.gather_every(step)
 
-        y = sorted_df[value_col].cast(pl.Float64, strict=False).to_numpy()
-        y = np.clip(np.where(np.isfinite(y), y, 0.0), -1e12, 1e12)
-        t_vals = [str(v) for v in sorted_df[time_col].to_list()]
+        y_raw = sorted_df[value_col].cast(pl.Float64, strict=False).to_numpy()
+        t_raw = sorted_df[label_col].to_list()
+        finite_mask = np.isfinite(y_raw) & (np.abs(y_raw) < 1e12)
+        y = y_raw[finite_mask]
+        if len(y) < 10:
+            return {"success": False, "reason": "Insufficient finite records (< 10 rows)"}
+        t_vals = [str(v) for v, ok in zip(t_raw, finite_mask) if ok]
 
         # 1. CUSUM Changepoints
         detector = CUSUMChangepointDetector()
@@ -431,7 +465,7 @@ def run_kats_time_series_intelligence(
         return {
             "success": True,
             "column": value_col,
-            "time_column": time_col,
+            "time_column": label_col,
             "data_points": len(y),
             "changepoints": changepoints,
             "has_structural_changes": len(changepoints) > 0,

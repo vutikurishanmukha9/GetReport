@@ -1,0 +1,395 @@
+{
+  "seed": 0,
+  "input_rows_per_scenario": 400,
+  "scenarios": [
+    {
+      "name": "clean",
+      "rows": 400,
+      "triage_ms": 5825.081,
+      "peak_python_bytes": 738913,
+      "frame_bytes": 40980
+    },
+    {
+      "name": "swapped_values",
+      "rows": 400,
+      "triage_ms": 2530.664,
+      "peak_python_bytes": 760202,
+      "frame_bytes": 40980
+    },
+    {
+      "name": "mixed_date_format",
+      "rows": 400,
+      "triage_ms": 3059.784,
+      "peak_python_bytes": 727988,
+      "frame_bytes": 40980
+    },
+    {
+      "name": "phone_format",
+      "rows": 400,
+      "triage_ms": 2547.473,
+      "peak_python_bytes": 712982,
+      "frame_bytes": 40981
+    },
+    {
+      "name": "placeholder",
+      "rows": 400,
+      "triage_ms": 2624.912,
+      "peak_python_bytes": 721849,
+      "frame_bytes": 40978
+    },
+    {
+      "name": "sentinel",
+      "rows": 400,
+      "triage_ms": 2504.508,
+      "peak_python_bytes": 733657,
+      "frame_bytes": 40980
+    },
+    {
+      "name": "outlier",
+      "rows": 400,
+      "triage_ms": 2396.37,
+      "peak_python_bytes": 737810,
+      "frame_bytes": 40980
+    },
+    {
+      "name": "negative_quantity",
+      "rows": 400,
+      "triage_ms": 2399.674,
+      "peak_python_bytes": 697824,
+      "frame_bytes": 40980
+    },
+    {
+      "name": "chronology",
+      "rows": 400,
+      "triage_ms": 2437.793,
+      "peak_python_bytes": 707223,
+      "frame_bytes": 40980
+    },
+    {
+      "name": "blank",
+      "rows": 401,
+      "triage_ms": 1990.329,
+      "peak_python_bytes": 695038,
+      "frame_bytes": 41208
+    },
+    {
+      "name": "header",
+      "rows": 401,
+      "triage_ms": 1873.428,
+      "peak_python_bytes": 703793,
+      "frame_bytes": 41254
+    },
+    {
+      "name": "correct_total",
+      "rows": 401,
+      "triage_ms": 2333.847,
+      "peak_python_bytes": 673220,
+      "frame_bytes": 41117
+    },
+    {
+      "name": "incorrect_total",
+      "rows": 401,
+      "triage_ms": 2131.06,
+      "peak_python_bytes": 709422,
+      "frame_bytes": 41120
+    },
+    {
+      "name": "footer",
+      "rows": 401,
+      "triage_ms": 2151.023,
+      "peak_python_bytes": 700425,
+      "frame_bytes": 41238
+    },
+    {
+      "name": "exact_duplicate",
+      "rows": 401,
+      "triage_ms": 1912.561,
+      "peak_python_bytes": 772246,
+      "frame_bytes": 41083
+    },
+    {
+      "name": "near_duplicate",
+      "rows": 401,
+      "triage_ms": 2246.684,
+      "peak_python_bytes": 699487,
+      "frame_bytes": 41091
+    }
+  ],
+  "triage_total_ms": 40965.191,
+  "peak_python_bytes": 772246,
+  "per_code": {
+    "blank_row": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "chronology_violation": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "exact_duplicate": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "footer_note": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "format_date": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "format_phone": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "format_violation": {
+      "true_positive": 0,
+      "false_positive": 3,
+      "false_negative": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "impute": {
+      "true_positive": 0,
+      "false_positive": 2,
+      "false_negative": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "masked_null": {
+      "true_positive": 2,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "near_duplicate": {
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "negative_quantity": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "outlier": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "possible_summary": {
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "relationship_violation": {
+      "true_positive": 0,
+      "false_positive": 3,
+      "false_negative": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "repeated_header": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "summary_row": {
+      "true_positive": 1,
+      "false_positive": 1,
+      "false_negative": 0,
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6666666666666666
+    },
+    "type_violation": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "per_cell_code": {
+    "chronology_violation": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "footer_note": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "format_date": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "format_phone": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "format_violation": {
+      "true_positive": 0,
+      "false_positive": 3,
+      "false_negative": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "impute": {
+      "true_positive": 0,
+      "false_positive": 2,
+      "false_negative": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "masked_null": {
+      "true_positive": 2,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "negative_quantity": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "outlier": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "possible_summary": {
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "relationship_violation": {
+      "true_positive": 0,
+      "false_positive": 4,
+      "false_negative": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "summary_row": {
+      "true_positive": 1,
+      "false_positive": 1,
+      "false_negative": 0,
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6666666666666666
+    },
+    "type_violation": {
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 1,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6666666666666666
+    }
+  },
+  "verdict_counts": {
+    "EXCLUDE": 6,
+    "FIX": 1,
+    "PROTECT": 6392,
+    "REVIEW": 8
+  },
+  "fault_verdict_counts": {
+    "blank:EXCLUDE": 1,
+    "chronology:REVIEW": 1,
+    "correct_total:EXCLUDE": 1,
+    "exact_duplicate:EXCLUDE": 1,
+    "footer:EXCLUDE": 1,
+    "header:EXCLUDE": 1,
+    "incorrect_total:EXCLUDE": 1,
+    "mixed_date_format:REVIEW": 1,
+    "near_duplicate:REVIEW": 1,
+    "negative_quantity:REVIEW": 1,
+    "outlier:REVIEW": 1,
+    "phone_format:REVIEW": 1,
+    "placeholder:FIX": 1,
+    "sentinel:REVIEW": 1,
+    "swapped_values:REVIEW": 1
+  },
+  "fix_rows": 1,
+  "rows_scanned": 6407,
+  "false_fix_rows": 0,
+  "false_fix_rate": 0.0,
+  "false_fix_rate_all_rows": 0.0,
+  "protect_rows": 6392,
+  "protect_rows_intact": 6392,
+  "protect_integrity_rate": 1.0
+}

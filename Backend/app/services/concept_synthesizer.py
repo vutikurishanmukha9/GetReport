@@ -55,7 +55,8 @@ class VirtualConceptSynthesizer:
         "write_csv", "write_parquet", "write_json", "write_ndjson", "write_ipc",
         "sink_csv", "sink_parquet", "sink_ipc", "sink_ndjson", "read_csv",
         "read_parquet", "read_json", "read_ndjson", "read_ipc", "scan_csv",
-        "scan_parquet", "scan_ndjson", "scan_ipc"
+        "scan_parquet", "scan_ndjson", "scan_ipc",
+        "format", "format_map", "__format__",
     }
 
     FORBIDDEN_ATTRIBUTES: Set[str] = {
@@ -119,8 +120,8 @@ class VirtualConceptSynthesizer:
                             raise ConceptSynthesizerSecurityViolation(
                                 f"Polars function 'pl.{node.func.attr}' is not permitted in concept expressions."
                             )
-            elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-                raise ConceptSynthesizerSecurityViolation("Comprehensions are prohibited in concept expressions.")
+            elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.JoinedStr)):
+                raise ConceptSynthesizerSecurityViolation("Comprehensions and f-strings are prohibited in concept expressions.")
             elif isinstance(node, ast.Attribute):
                 if node.attr.startswith("__") or node.attr in cls.FORBIDDEN_ATTRIBUTES:
                     raise ConceptSynthesizerSecurityViolation(f"Accessing private attribute '{node.attr}' is prohibited.")

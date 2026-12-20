@@ -41,8 +41,10 @@ class UnsupervisedIntelligenceService:
         if df.height < 15:
             return ClusteringResult(ran=False, reason="too_few_rows (minimum 15 rows required)")
 
-        # Subsample large datasets for memory and latency efficiency while preserving >= 50% representation
-        sample_size = min(df.height, max(int(df.height * 0.6), 55000))
+        # Subsample large datasets within configured RAM budget (Render Free 512MB safe default: 25k rows)
+        from app.core.config import settings
+        max_rows_cap = max(1000, int(getattr(settings, "UNSUPERVISED_MAX_SAMPLE_ROWS", 25000)))
+        sample_size = min(df.height, max_rows_cap)
         sample_df = df.sample(n=sample_size, seed=random_state) if df.height > sample_size else df
 
         start_time = time.perf_counter()

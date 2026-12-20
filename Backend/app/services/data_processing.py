@@ -1,20 +1,34 @@
 from __future__ import annotations
-
 import logging
 import math
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from io import BytesIO
-
 import polars as pl
 import numpy as np
 import zipfile
 from fastapi import UploadFile, HTTPException
 from app.core.config import settings
-from app.services.row_intelligence import RowTriageConfig, sparse_row_mask, triage_rows
+from app.services.transformation_dag import TransformationDAG, create_dag
+from app.services.date_cleaning import (
+    analyze_date_column,
+    format_date_text,
+    is_date_column_like,
+    is_date_column_name,
+    parse_date_series,
+)
+from app.services.row_intelligence import (
+    RowTriageConfig,
+    RowTriageResult,
+    _is_id_column,
+    _is_sensitive_column,
+    _parse_numeric_text,
+    sparse_row_mask,
+    triage_rows,
+)
 
 # ─── Logger ──────────────────────────────────────────────────────────────────
 logger = logging.getLogger(__name__)
@@ -59,6 +73,7 @@ class CleaningReport:
     timing_ms:                float                            = 0.0
     row_triage:               dict[str, Any]                   = field(default_factory=dict)
     remediation_audit:        dict[str, Any]                   = field(default_factory=dict)
+    before_after:             list[dict[str, Any]]             = field(default_factory=list)
 
     def finalize(self) -> None:
         self.total_changes = (
@@ -88,6 +103,7 @@ class CleaningReport:
             "timing_ms":                round(self.timing_ms, 2),
             "row_triage":               self.row_triage,
             "remediation_audit":        self.remediation_audit,
+            "before_after":             self.before_after,
         }
 
 # ─── Utility: Snake Case Conversion ──────────────────────────────────────────
@@ -98,6 +114,25 @@ def _to_snake_case(name: str) -> str:
     name = re.sub(r"_+", "_", name)
     name = name.strip("_").lower()
     return name
+
+
+def _build_unique_snake_columns(columns: list[str]) -> dict[str, str]:
+    """Map raw column headers to unique, non-empty snake_case names."""
+    seen: set[str] = set()
+    mapping: dict[str, str] = {}
+    for idx, col in enumerate(columns):
+        raw_str = "" if col is None else str(col)
+        clean_name = _to_snake_case(raw_str) if raw_str.strip() else ""
+        if not clean_name:
+            clean_name = f"column_{idx + 1}"
+        base_name = clean_name
+        counter = 1
+        while clean_name in seen:
+            clean_name = f"{base_name}_{counter}"
+            counter += 1
+        seen.add(clean_name)
+        mapping[col] = clean_name
+    return mapping
 
 # ─── File Validation ─────────────────────────────────────────────────────────
 def _validate_upload(file: UploadFile, content_length: int) -> str:
@@ -232,7 +267,7 @@ def _is_phone_column(col_name: str, series: pl.Series) -> bool:
     column naming semantics and content pattern sampling.
     """
     clean_col = col_name.strip()
-    # 1. Negative exclusion for financial/numeric metrics
+    # 1. Negative exclusion for financial/numeric metrics and temporal columns
     if _FINANCIAL_METRIC_PATTERN.search(clean_col):
         return False
 
@@ -240,14 +275,22 @@ def _is_phone_column(col_name: str, series: pl.Series) -> bool:
     if _PHONE_NAME_PATTERN.search(clean_col):
         return True
 
+    if is_date_column_name(clean_col):
+        return False
+
     # 3. Content-based heuristic for string columns
     if series.dtype in (pl.Utf8, pl.Object, pl.String):
         sample = series.drop_nulls().head(40)
         if sample.len() >= 3:
+            if is_date_column_like(sample, col_name=clean_col):
+                return False
             phone_fmt = re.compile(r"^[\s\-\u2010-\u2015\u2212]*\+?[\d\s\-\(\)\.]{7,25}$")
+            iso_date_re = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T\s].*)?$")
             matches = 0
             for val in sample:
                 s = str(val).strip()
+                if iso_date_re.match(s):
+                    continue
                 digit_count = sum(1 for c in s if c.isdigit())
                 if 7 <= digit_count <= 15 and phone_fmt.match(s):
                     matches += 1
@@ -262,19 +305,34 @@ def _detect_csv_parameters(file_path: str) -> tuple[str, str, int]:
     Auto-detect encoding, separator, and header row offset for messy CSV files.
     Optimized buffer sampling.
     """
-    encodings = ["utf-8", "utf-8-sig", "latin-1", "cp1252", "iso-8859-1", "utf-16"]
+    encodings = ["utf-8-sig", "utf-8", "cp1252", "iso-8859-1", "latin-1"]
+    try:
+        with open(file_path, "rb") as bf:
+            bom = bf.read(4)
+        if bom.startswith((b"\xff\xfe", b"\xfe\xff")):
+            encodings = ["utf-16", *encodings]
+    except Exception:
+        pass
+
     best_encoding = "utf-8"
     sample_text = ""
-    
-    # 1. Detect Encoding using fast 16KB chunk read
+
+    # 1. Detect Encoding using strict decoding first so non-UTF8 encodings are probed accurately
     for enc in encodings:
         try:
-            with open(file_path, "r", encoding=enc, errors="replace") as f:
+            with open(file_path, "r", encoding=enc, errors="strict") as f:
                 sample_text = "".join([f.readline() for _ in range(30)])
                 best_encoding = enc
                 break
         except Exception:
             continue
+
+    if not sample_text:
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+                sample_text = "".join([f.readline() for _ in range(30)])
+        except Exception:
+            sample_text = ""
 
     if not sample_text:
         return "utf-8", ",", 0
@@ -323,19 +381,7 @@ def _sanitize_and_coerce_df(df: pl.DataFrame) -> pl.DataFrame:
         return df
 
     # Step A: Unique snake_case column names
-    seen_names: set[str] = set()
-    new_column_names: list[str] = []
-    for idx, col in enumerate(df.columns):
-        clean_name = _to_snake_case(str(col)) if col and str(col).strip() else f"column_{idx+1}"
-        base_name = clean_name
-        counter = 1
-        while clean_name in seen_names:
-            clean_name = f"{base_name}_{counter}"
-            counter += 1
-        seen_names.add(clean_name)
-        new_column_names.append(clean_name)
-
-    df = df.rename(dict(zip(df.columns, new_column_names)))
+    df = df.rename(_build_unique_snake_columns(df.columns))
 
     if df.height == 0:
         return df
@@ -384,32 +430,10 @@ def _sanitize_and_coerce_df(df: pl.DataFrame) -> pl.DataFrame:
             continue
 
         # Identifier or Postal Code Column Protection: Never coerce to float, preserve as clean string
-        is_id_or_postal = bool(_IDENTIFIER_OR_TEXT_ONLY_PATTERN.search(col_name))
-        if is_id_or_postal:
-            if dtype in (pl.Utf8, pl.Object, pl.String):
-                trimmed = col_expr.str.strip_chars()
-                null_handled = (
-                    pl.when(trimmed.str.to_lowercase().is_in(null_list) | (trimmed == ""))
-                    .then(None)
-                    .otherwise(trimmed)
-                )
-                exprs.append(null_handled.alias(col_name))
-            elif dtype in (pl.Int64, pl.Int32, pl.Int16, pl.Int8, pl.UInt64, pl.UInt32, pl.UInt16, pl.UInt8):
-                cleaned_id = (
-                    pl.when(col_expr.is_null() | col_expr.is_in([-999, -9999, 9999, 99999]))
-                    .then(None)
-                    .otherwise(col_expr.cast(pl.Utf8))
-                )
-                exprs.append(cleaned_id.alias(col_name))
-            elif dtype in (pl.Float64, pl.Float32):
-                cleaned_id = (
-                    pl.when(col_expr.is_null() | col_expr.is_nan() | col_expr.is_infinite() | col_expr.is_in([-999.0, -9999.0, 9999.0, 99999.0]))
-                    .then(None)
-                    .otherwise(col_expr.cast(pl.Int64, strict=False).cast(pl.Utf8))
-                )
-                exprs.append(cleaned_id.alias(col_name))
-            else:
-                exprs.append(col_expr)
+        if _is_id_column(col_name) or _is_sensitive_column(col_name) or _IDENTIFIER_OR_TEXT_ONLY_PATTERN.search(col_name):
+            # Literal region codes ("NA"), padded keys, and sentinel-looking IDs
+            # are meaningful. Preserve text exactly and do not round numeric keys.
+            exprs.append(col_expr.cast(pl.String).alias(col_name) if dtype.is_numeric() else col_expr)
             continue
 
         if dtype in (pl.Utf8, pl.Object, pl.String):
@@ -440,14 +464,17 @@ def _sanitize_and_coerce_df(df: pl.DataFrame) -> pl.DataFrame:
                         .str.replace_all(_PAREN_NEG_REGEX, r"-\1")
                         .cast(pl.Float64, strict=False)
                     )
-                    exprs.append(coerced.alias(col_name))
-                    continue
+                    # A majority is enough to suspect a type, not enough to erase
+                    # minority records that failed parsing (including embedded headers).
+                    if not df.select((null_handled.is_not_null() & coerced.is_null()).any()).item():
+                        exprs.append(coerced.alias(col_name))
+                        continue
 
             exprs.append(null_handled.alias(col_name))
 
         elif dtype in (pl.Int64, pl.Int32, pl.Int16, pl.Int8, pl.UInt64, pl.UInt32, pl.UInt16, pl.UInt8):
             clean_int = (
-                pl.when(col_expr.is_in([-999, -9999, 9999, 99999]))
+                pl.when(col_expr.is_in([-999, -9999]))
                 .then(None)
                 .otherwise(col_expr)
             )
@@ -455,7 +482,7 @@ def _sanitize_and_coerce_df(df: pl.DataFrame) -> pl.DataFrame:
 
         elif dtype in (pl.Float64, pl.Float32):
             clean_float = (
-                pl.when(col_expr.is_infinite() | col_expr.is_nan() | col_expr.is_in([-999.0, -9999.0, 9999.0, 99999.0]))
+                pl.when(col_expr.is_infinite() | col_expr.is_nan() | col_expr.is_in([-999.0, -9999.0]))
                 .then(None)
                 .otherwise(col_expr)
             )
@@ -490,7 +517,81 @@ def _streaming_collect(lf: pl.LazyFrame) -> pl.DataFrame:
 
 
 # ─── File Loader (Polars) ────────────────────────────────────────────────────
-def load_dataframe(file_path: str) -> pl.DataFrame:
+def _scan_delimited(file_path: str, *, headers_only: bool = False) -> pl.LazyFrame:
+    if file_path.lower().endswith(".gz"):
+        encoding, sep, skip_rows = "utf8", "\t" if file_path.lower().endswith(".tsv.gz") else ",", 0
+    else:
+        encoding, sep, skip_rows = _detect_csv_parameters(file_path)
+        if file_path.lower().endswith(".tsv"):
+            sep = "\t"
+    options = dict(separator=sep, skip_rows=skip_rows, truncate_ragged_lines=True,
+                   encoding="utf8-lossy" if encoding and encoding.lower() in ("latin-1", "cp1252", "iso-8859-1") else "utf8")
+    header_scan = pl.scan_csv(file_path, infer_schema=False, **options)
+    if headers_only:
+        return header_scan
+    headers = header_scan.collect_schema().names()
+    protected = {}
+    for name in headers:
+        normalized = _to_snake_case(name)
+        if _is_id_column(normalized) or _is_sensitive_column(normalized) or _IDENTIFIER_OR_TEXT_ONLY_PATTERN.search(normalized):
+            protected[name] = pl.String
+    return pl.scan_csv(file_path, schema_overrides=protected, infer_schema_length=None, **options)
+
+
+def _read_excel_dataframe(file_path: str) -> pl.DataFrame:
+    """
+    Read an Excel workbook via Polars' default calamine engine (`fastexcel`),
+    falling back to `openpyxl` (or `pandas`) when `fastexcel` is unavailable.
+    """
+    try:
+        return pl.read_excel(file_path)
+    except (ModuleNotFoundError, ImportError) as exc:
+        logger.warning("Default Excel engine unavailable (%s); trying fallback reader.", exc)
+        if file_path.lower().endswith(".xlsx"):
+            try:
+                return pl.read_excel(file_path, engine="openpyxl")
+            except (ModuleNotFoundError, ImportError):
+                pass
+        try:
+            import pandas as pd
+
+            pdf = pd.read_excel(file_path)
+            try:
+                return pl.from_pandas(pdf)
+            except Exception:
+                # Coerce mixed-type object columns to strings so Polars conversion succeeds
+                for col in pdf.select_dtypes(include=["object"]).columns:
+                    pdf[col] = pdf[col].where(pdf[col].isna(), pdf[col].astype(str))
+                return pl.from_pandas(pdf)
+        except (ModuleNotFoundError, ImportError) as fallback_exc:
+            raise ImportError(
+                f"Missing Excel parser dependency ({fallback_exc}). "
+                "Install 'fastexcel' or run inside Backend/venv."
+            ) from exc
+
+
+def read_dataset_headers(file_path: str) -> list[str]:
+    """Read original column names using the same format conventions as ingestion."""
+    lower_path = file_path.lower()
+    if lower_path.endswith((".csv", ".tsv", ".gz")):
+        if lower_path.endswith(".gz"):
+            _validate_gzip_bomb(file_path)
+        return _scan_delimited(file_path, headers_only=True).collect_schema().names()
+    if lower_path.endswith(".parquet"):
+        return list(pl.read_parquet_schema(file_path))
+    if lower_path.endswith((".arrow", ".feather")):
+        return list(pl.read_ipc_schema(file_path))
+    if lower_path.endswith((".jsonl", ".ndjson")):
+        return pl.scan_ndjson(file_path).collect_schema().names()
+    if lower_path.endswith((".xls", ".xlsx")):
+        _validate_zip_bomb(file_path)
+        return _read_excel_dataframe(file_path).columns
+    if lower_path.endswith(".json"):
+        return pl.read_json(file_path).columns
+    raise UnsupportedFileTypeError("Unsupported format for header inspection.")
+
+
+def load_dataframe(file_path: str, *, preserve_values: bool = False) -> pl.DataFrame:
     """
     Load a file from disk into a Polars DataFrame with multi-encoding fallback,
     auto-delimiter detection, dirty string auto-coercion, and zip bomb validation.
@@ -512,82 +613,10 @@ def load_dataframe(file_path: str) -> pl.DataFrame:
 
     try:
         lower_path = file_path.lower()
-        if lower_path.endswith(".csv") or lower_path.endswith(".txt"):
-            encoding, sep, skip_rows = _detect_csv_parameters(file_path)
-            polars_encoding = "utf8-lossy" if encoding and encoding.lower() in ("latin-1", "cp1252", "iso-8859-1") else "utf8"
-            
-            # Pre-extract headers to protect postal codes, IDs, PANs, and secrets from numeric coercion
-            schema_overrides: dict[str, Any] = {}
-            try:
-                with open(file_path, "r", encoding=encoding or "utf-8", errors="replace") as f_head:
-                    for _ in range(skip_rows):
-                        f_head.readline()
-                    header_line = f_head.readline()
-                    if header_line:
-                        raw_headers = [h.strip().strip('"').strip("'") for h in header_line.split(sep)]
-                        for h in raw_headers:
-                            if h and _IDENTIFIER_OR_TEXT_ONLY_PATTERN.search(_to_snake_case(h)):
-                                schema_overrides[h] = pl.Utf8
-            except Exception as hdr_err:
-                logger.debug("Could not extract header overrides for %s: %s", file_path, hdr_err)
-
-            try:
-                lf = pl.scan_csv(
-                    file_path,
-                    separator=sep,
-                    skip_rows=skip_rows,
-                    encoding=polars_encoding,
-                    ignore_errors=True,
-                    schema_overrides=schema_overrides if schema_overrides else None,
-                    null_values=EXTENDED_NULL_VALUES,
-                    truncate_ragged_lines=True,
-                )
-                df = _streaming_collect(lf)
-            except Exception as csv_err:
-                logger.warning("Primary CSV streaming scan failed (%s). Falling back to Latin-1 lenient parse with sep='%s'.", csv_err, sep)
-                try:
-                    lf = pl.scan_csv(
-                        file_path,
-                        separator=sep,
-                        skip_rows=skip_rows,
-                        encoding="utf8-lossy",
-                        ignore_errors=True,
-                        schema_overrides=schema_overrides if schema_overrides else None,
-                        null_values=EXTENDED_NULL_VALUES,
-                        truncate_ragged_lines=True,
-                    )
-                    df = _streaming_collect(lf)
-                except Exception:
-                    df = pl.read_csv(
-                        file_path,
-                        separator=sep,
-                        skip_rows=skip_rows,
-                        encoding="latin-1",
-                        ignore_errors=True,
-                        schema_overrides=schema_overrides if schema_overrides else None,
-                        null_values=EXTENDED_NULL_VALUES,
-                        truncate_ragged_lines=True,
-                    )
-        elif lower_path.endswith(".tsv"):
-            try:
-                lf = pl.scan_csv(
-                    file_path,
-                    separator="\t",
-                    ignore_errors=True,
-                    null_values=EXTENDED_NULL_VALUES,
-                    truncate_ragged_lines=True,
-                )
-                df = _streaming_collect(lf)
-            except Exception:
-                df = pl.read_csv(
-                    file_path,
-                    separator="\t",
-                    ignore_errors=True,
-                    null_values=EXTENDED_NULL_VALUES,
-                    truncate_ragged_lines=True,
-                )
+        if lower_path.endswith((".csv", ".txt", ".tsv", ".gz")):
+            df = _streaming_collect(_scan_delimited(file_path))
         elif lower_path.endswith((".xls", ".xlsx")):
-            df = pl.read_excel(file_path)
+            df = _read_excel_dataframe(file_path)
         elif lower_path.endswith(".parquet"):
             try:
                 df = _streaming_collect(pl.scan_parquet(file_path))
@@ -605,12 +634,6 @@ def load_dataframe(file_path: str) -> pl.DataFrame:
                 df = _streaming_collect(pl.scan_ipc(file_path))
             except Exception:
                 df = pl.read_ipc(file_path)
-        elif lower_path.endswith(".gz"):
-            try:
-                lf = pl.scan_csv(file_path, ignore_errors=True, null_values=EXTENDED_NULL_VALUES)
-                df = _streaming_collect(lf)
-            except Exception:
-                df = pl.read_csv(file_path, ignore_errors=True, null_values=EXTENDED_NULL_VALUES)
         else:
             raise UnsupportedFileTypeError(f"Unsupported extension for: {file_path}")
 
@@ -619,6 +642,8 @@ def load_dataframe(file_path: str) -> pl.DataFrame:
             df = pl.DataFrame({"blank_record": []})
 
         # Sanitize column names, coerce currency/percent strings, and clean nulls
+        if preserve_values:
+            return df.rename(_build_unique_snake_columns(df.columns))
         df = _sanitize_and_coerce_df(df)
             
         logger.info("Loaded DataFrame: %d rows × %d columns", df.height, df.width)
@@ -645,19 +670,8 @@ def scan_dataframe_lazy(file_path: str) -> pl.LazyFrame:
         return pl.scan_ipc(file_path)
     elif lower_path.endswith((".jsonl", ".ndjson")):
         return pl.scan_ndjson(file_path)
-    elif lower_path.endswith((".csv", ".tsv", ".txt")):
-        encoding, sep, skip_rows = _detect_csv_parameters(file_path)
-        polars_encoding = "utf8-lossy" if encoding and encoding.lower() in ("latin-1", "cp1252", "iso-8859-1") else "utf8"
-        return pl.scan_csv(
-            file_path,
-            separator=sep,
-            skip_rows=skip_rows,
-            encoding=polars_encoding,
-            ignore_errors=True,
-            null_values=EXTENDED_NULL_VALUES,
-            low_memory=True,
-            truncate_ragged_lines=True
-        )
+    elif lower_path.endswith((".csv", ".tsv", ".txt", ".gz")):
+        return _scan_delimited(file_path)
     else:
         # Fallback to eager load -> lazy for complex file formats (e.g., Excel)
         eager_df = load_dataframe(file_path)
@@ -708,6 +722,7 @@ def join_datasets(
     left_on: str | None = None,
     right_on: str | None = None,
     key_mapping: dict[str, str] | None = None,
+    preserve_values: bool = False,
 ) -> pl.DataFrame:
     """
     Polars-optimized multi-dataset join engine.
@@ -875,7 +890,7 @@ def join_datasets(
                 coalesce=True,
             )
 
-    return _sanitize_and_coerce_df(result_df)
+    return result_df if preserve_values else _sanitize_and_coerce_df(result_df)
 
 
 def _compute_dynamic_missing_suggestion(
@@ -1029,6 +1044,7 @@ def inspect_dataset(df: pl.DataFrame) -> dict[str, Any]:
     quality_report = {
         "total_rows": df.height,
         "columns": [],
+        "row_triage": triage_rows(df).to_dict(),
         "issues": [],
         "preview": [] 
     }
@@ -1171,7 +1187,7 @@ def _contextual_impute_series(
         from sklearn.linear_model import Ridge
 
         target_series = df[col]
-        target_np = np.array(target_series)
+        target_np = np.array(target_series.cast(pl.Float64, strict=False), dtype=np.float64)
         target_null_mask = np.array(target_series.is_null())
 
         if not target_null_mask.any():
@@ -1237,7 +1253,8 @@ def _contextual_impute_series(
         reconstructed = target_np.copy()
         reconstructed[target_null_mask] = preds
 
-        res_series = pl.Series(name=col, values=reconstructed, dtype=df[col].dtype)
+        clean_vals = [None if not math.isfinite(float(v)) else float(v) for v in reconstructed]
+        res_series = pl.Series(name=col, values=clean_vals, dtype=pl.Float64).cast(df[col].dtype, strict=False)
         meta = {
             "method": "contextual_reconstruction",
             "predictor_columns": selected_cols,
@@ -1272,7 +1289,6 @@ def clean_data(
     Returns:
         Tuple of (cleaned_df, cleaning_report, transformation_dag)
     """
-    from app.services.transformation_dag import TransformationDAG, create_dag
     
     if not isinstance(df, pl.DataFrame):
          raise InvalidDataFrameError(f"Expected pl.DataFrame, got {type(df)}")
@@ -1286,12 +1302,14 @@ def clean_data(
     
     original_height = df.height
     original_width = df.width
+    nulls_before = int(df.null_count().sum_horizontal().item()) if (original_height > 0 and original_width > 0) else 0
+    cells_before = original_height * max(1, original_width)
     
     # ─── Step 1: Standardize Names ───────────────────────────────────────────
     step_start = time.perf_counter()
     df_before = df.clone()
     
-    new_cols = {c: _to_snake_case(c) for c in df.columns}
+    new_cols = _build_unique_snake_columns(df.columns)
     df = df.rename(new_cols)
     report.columns_renamed = new_cols
     
@@ -1306,8 +1324,23 @@ def clean_data(
             duration_ms=(time.perf_counter() - step_start) * 1000,
         )
 
-    # ─── Step 1b: Row Intelligence (decide which rows may be touched) ────────
+    # ─── Step 1b: Row Intelligence (decide which rows/cells may be touched) ─
     triage_cfg = triage_config or RowTriageConfig()
+    if isinstance(rules, dict) and rules.get("skip_duplicates"):
+        triage_cfg = replace(triage_cfg, dedupe_exact=False)
+    if triage_cfg.protected_columns:
+        mapped_protected = frozenset(
+            new_cols.get(c, _to_snake_case(c)) for c in triage_cfg.protected_columns
+        ) | triage_cfg.protected_columns
+        if mapped_protected != triage_cfg.protected_columns:
+            triage_cfg = RowTriageConfig(
+                **{
+                    **triage_cfg.__dict__,
+                    "protected_columns": mapped_protected,
+                }
+            )
+    triage: RowTriageResult | None = None
+    surviving_ids = np.arange(df.height, dtype=np.int64)
     non_imputable_cols: set[str] = set()
     if row_intelligence and df.height > 0:
         step_start = time.perf_counter()
@@ -1322,6 +1355,7 @@ def clean_data(
             df_before = df.clone()
             dropped_ids = [int(i) for i in triage.row_ids[drop_mask][:1000]]
             df = df.filter(pl.Series(~drop_mask))
+            surviving_ids = surviving_ids[~drop_mask]
             dropped = int(drop_mask.sum())
             report.non_data_rows_dropped = dropped
             dag.add_node(
@@ -1339,7 +1373,7 @@ def clean_data(
         for original_col, rule in rules.items():
             if not isinstance(rule, dict):
                 continue
-            target_col = _to_snake_case(original_col)
+            target_col = new_cols.get(original_col, _to_snake_case(original_col))
             if target_col not in df.columns: 
                 continue
             rules_applied_cols.add(target_col)
@@ -1352,7 +1386,10 @@ def clean_data(
                 continue
 
             if action == "drop_rows":
-                df = df.filter(pl.col(target_col).is_not_null())
+                row_keep = df.select(pl.col(target_col).is_not_null()).to_series().to_numpy().astype(bool)
+                df = df.filter(pl.Series(row_keep))
+                if len(surviving_ids) == len(row_keep):
+                    surviving_ids = surviving_ids[row_keep]
                 dag.add_node(
                     operation="drop_null_rows",
                     df_before=df_before,
@@ -1531,6 +1568,36 @@ def clean_data(
                     duration_ms=(time.perf_counter() - step_start) * 1000,
                 )
 
+            elif action == "parse_date":
+                from_dtype = str(df[target_col].dtype)
+                parsed_series, parsed_meta = parse_date_series(
+                    df[target_col],
+                    col_name=target_col,
+                    kind=rule.get("kind"),
+                    day_first=rule.get("day_first"),
+                    allow_numeric_dates=bool(rule.get("allow_numeric_dates", True)),
+                    formats=rule.get("formats"),
+                    placeholders=frozenset(triage_cfg.placeholders),
+                )
+                df = df.with_columns(parsed_series.alias(target_col))
+                report.type_conversions.append({
+                    "column": target_col,
+                    "from": from_dtype,
+                    "to": str(parsed_series.dtype),
+                })
+                dag.add_node(
+                    operation="parse_date",
+                    df_before=df_before,
+                    df_after=df,
+                    target_column=target_col,
+                    parameters={
+                        "action": "parse_date",
+                        "target_kind": parsed_meta.get("kind"),
+                        "day_first": parsed_meta.get("day_first"),
+                    },
+                    duration_ms=(time.perf_counter() - step_start) * 1000,
+                )
+
             elif action:
                 try:
                     from app.services.auto_suggestion_engine import apply_suggestion, _EXECUTORS
@@ -1549,11 +1616,30 @@ def clean_data(
 
     # ─── Step 3: Remove Duplicates ───────────────────────────────────────────
     skip_duplicates = bool(rules.get("skip_duplicates", False)) if isinstance(rules, dict) else False
-    if not skip_duplicates:
+    if not skip_duplicates and (not row_intelligence or triage_cfg.dedupe_exact):
         step_start = time.perf_counter()
         df_before = df.clone()
         init_rows = df.height
-        df = df.unique(maintain_order=True)
+        if df.height > 0 and df.width > 0:
+            try:
+                key_expr = pl.col(df.columns[0]).is_first_distinct() if df.width == 1 else pl.struct(pl.all()).is_first_distinct()
+                first_mask = df.select(key_expr).to_series().to_numpy().astype(bool)
+                if triage is not None:
+                    # An explicit edit can make distinct source records look identical.
+                    # Remove only confirmed source duplicates that are still redundant.
+                    if len(surviving_ids) == df.height:
+                        original = triage._remap(triage.cell_mask("exact_duplicate"), surviving_ids)
+                        first_mask |= ~original
+                    else:
+                        first_mask[:] = True
+                df = df.filter(pl.Series(first_mask))
+                if len(surviving_ids) == len(first_mask):
+                    surviving_ids = surviving_ids[first_mask]
+            except Exception:
+                if triage is None:
+                    df = df.unique(maintain_order=True)
+                else:
+                    logger.warning("Duplicate check unavailable; retaining records", exc_info=True)
         dups_removed = init_rows - df.height
         report.duplicate_rows_removed = dups_removed
         
@@ -1566,15 +1652,33 @@ def clean_data(
                 duration_ms=(time.perf_counter() - step_start) * 1000,
             )
     
+    # Re-align triage engine if Step 2 custom rules changed row count without mask tracking
+    if row_intelligence and df.height > 0 and (triage is None or len(surviving_ids) != df.height):
+        triage = triage_rows(df, triage_cfg)
+        surviving_ids = triage.row_ids
+        non_imputable_cols = set(triage.non_imputable_columns)
+
     # ─── Step 4: Automated Smart Cleaning & Safe Imputation ─────────────────────
-    masked_placeholders = ["n/a", "na", "-999", "null", "?", "-", "missing", "unknown", "none"]
+    masked_placeholders = [p for p in triage_cfg.placeholders if p] if triage_cfg.placeholders else [
+        "n/a", "na", "-999", "null", "?", "-", "missing", "unknown", "none"
+    ]
     id_patterns = ["id", "code", "sku", "zip", "phone"]
 
-    # Sparse rows are never imputed: filling 90% of a row with medians would invent a record.
-    sparse = sparse_row_mask(df, triage_cfg) if row_intelligence else np.zeros(df.height, dtype=bool)
+    # When row_intelligence is enabled, it acts as the authoritative engine deciding which
+    # rows and cells may be touched (never touching PROTECT, REVIEW, EXCLUDE, or protected/ID columns).
+    sparse = (
+        sparse_row_mask(df, triage_cfg)
+        if (row_intelligence and triage is None)
+        else np.zeros(df.height, dtype=bool)
+    )
     keep_lit = pl.lit(pl.Series(~sparse)) if sparse.any() else None
 
-    def _gated_fill(col_name: str, value: Any) -> pl.Expr:
+    def _mask_lit(mask: np.ndarray) -> pl.Expr:
+        return pl.lit(pl.Series(mask.astype(bool)))
+
+    def _gated_fill(col_name: str, value: Any, allow_mask: np.ndarray | None = None) -> pl.Expr:
+        if allow_mask is not None:
+            return pl.when(_mask_lit(allow_mask)).then(pl.lit(value)).otherwise(pl.col(col_name))
         if keep_lit is None:
             return pl.col(col_name).fill_null(value)
         return pl.when(pl.col(col_name).is_null() & keep_lit).then(pl.lit(value)).otherwise(pl.col(col_name))
@@ -1589,20 +1693,37 @@ def clean_data(
         if col in rules_applied_cols:
             continue
         col_lower = col.lower()
-        is_id = any(p in col_lower for p in id_patterns)
+        is_triage_protected = (
+            row_intelligence
+            and triage is not None
+            and triage.column_roles.get(col) == "protected"
+        )
+        if is_triage_protected:
+            continue
+        is_id = (
+            triage.is_untouchable_column(col)
+            if (row_intelligence and triage is not None)
+            else any(p in col_lower for p in id_patterns)
+        )
         dtype = df[col].dtype
-        is_phone = _is_phone_column(col, df[col])
+        is_phone = (_is_phone_column(col, df[col]) if triage is None else
+                    any(f.code == "format_phone" and f.column == col for f in triage.flags))
         
         # 4a. Sanitize Phone Numbers (Remove leading hyphens/dashes, standardize to Utf8 string)
-        if is_phone:
+        if is_phone and col not in triage_cfg.protected_columns:
             step_start = time.perf_counter()
             df_before = df.clone()
             cleaned_count = 0
+            allow_phone_row = (triage.touchable_mask(col, "format_phone", surviving_ids)
+                               if triage is not None else np.ones(df.height, dtype=bool))
+            if not allow_phone_row.any():
+                continue
 
             if dtype in (pl.Utf8, pl.Object, pl.String):
                 dashes_mask = (
                     pl.col(col).is_not_null()
-                    & pl.col(col).str.contains(r"^[\s\-\u2010\u2011\u2012\u2013\u2014\u2212]")
+                    & pl.col(col).str.contains(r"^[\s\-\u2010\u2011\u2012\u2013\u2014\u2212]|\s$")
+                    & _mask_lit(allow_phone_row)
                 )
                 cleaned_count = df.select(dashes_mask.sum()).item() or 0
 
@@ -1616,10 +1737,12 @@ def clean_data(
                     .then(None)
                     .otherwise(cleaned_phone)
                 )
+                if not allow_phone_row.all():
+                    cleaned_phone = pl.when(_mask_lit(allow_phone_row)).then(cleaned_phone).otherwise(pl.col(col))
                 df = df.with_columns(cleaned_phone.alias(col))
 
             elif dtype.is_numeric():
-                neg_mask = pl.col(col).is_not_null() & (pl.col(col) < 0)
+                neg_mask = pl.col(col).is_not_null() & (pl.col(col) < 0) & _mask_lit(allow_phone_row)
                 cleaned_count = df.select(neg_mask.sum()).item() or 0
 
                 if dtype in (pl.Float64, pl.Float32):
@@ -1634,6 +1757,9 @@ def clean_data(
                         .then(None)
                         .otherwise(pl.col(col).abs().cast(pl.Utf8))
                     )
+                if triage is not None and (df[col].is_not_null().to_numpy() & ~allow_phone_row).any():
+                    # A string cast would change the representation of held identifiers.
+                    continue
                 df = df.with_columns(cleaned_phone.alias(col))
                 report.type_conversions.append({"column": col, "from": str(dtype), "to": "Utf8"})
 
@@ -1649,37 +1775,144 @@ def clean_data(
                     values_changed=cleaned_count,
                 )
             continue
-        
-        # 4b. Strip masked null string placeholders in Utf8/Object columns & fill categorical
-        if dtype == pl.Utf8 or dtype == pl.Object:
+
+        use_engine = row_intelligence and triage is not None and df.height > 0
+
+        # 4a-date. Standardize dirty/mixed date strings into clean Date/Datetime columns
+        # and prevent missing dates from falling through to string "Unknown" imputation.
+        if not is_id and dtype in (pl.Utf8, pl.String, pl.Object):
+            ph_set = frozenset(triage_cfg.placeholders)
+            date_info = (triage.date_formats.get(col, {}) if use_engine else
+                         analyze_date_column(df[col], col_name=col, placeholders=ph_set))
+            if date_info.get("is_date_column"):
+                if date_info.get("needs_standardization"):
+                    if use_engine:
+                        eligible = triage.touchable_mask(col, "format_date", surviving_ids)
+                        if not eligible.any():
+                            continue
+                    step_start = time.perf_counter()
+                    df_before = df.clone()
+                    parsed_series, parsed_meta = parse_date_series(
+                        df[col],
+                        col_name=col,
+                        kind=date_info.get("kind"),
+                        day_first=date_info.get("day_first"),
+                        allow_numeric_dates=bool(date_info.get("allow_numeric_dates", True)),
+                        placeholders=ph_set,
+                    )
+                    if use_engine:
+                        eligible &= parsed_series.is_not_null().to_numpy()
+                        if not eligible.any():
+                            continue
+                        if not eligible.all():
+                            parsed_series = df.select(
+                                pl.when(_mask_lit(eligible))
+                                .then(format_date_text(parsed_series))
+                                .otherwise(pl.col(col))
+                                .alias(col)
+                            ).get_column(col)
+                    if parsed_series.drop_nulls().len() > 0:
+                        df = df.with_columns(parsed_series.alias(col))
+                        if parsed_series.dtype != dtype:
+                            report.type_conversions.append({
+                                "column": col,
+                                "from": str(dtype),
+                                "to": str(parsed_series.dtype),
+                            })
+                        dag.add_node(
+                            operation="standardize_dates",
+                            df_before=df_before,
+                            df_after=df,
+                            target_column=col,
+                            parameters={
+                                "target_kind": parsed_meta.get("kind"),
+                                "day_first": parsed_meta.get("day_first"),
+                                "formats_matched": len(date_info.get("matched_formats") or []),
+                                "numeric_dates_standardized": bool(date_info.get("has_numeric_dates")),
+                            },
+                            duration_ms=(time.perf_counter() - step_start) * 1000,
+                        )
+                continue
+
+        # 4b. Strip masked null string placeholders in Utf8/String/Object columns & fill categorical
+        if dtype in (pl.Utf8, pl.String, pl.Object):
             step_start = time.perf_counter()
             df_before = df.clone()
-            
-            # Convert masked string placeholders to null
-            df = df.with_columns(
-                pl.when(pl.col(col).str.strip_chars().str.to_lowercase().is_in(masked_placeholders))
-                .then(None)
-                .otherwise(pl.col(col))
-                .alias(col)
-            )
-            
-            null_cnt = _fillable(col)
-            if null_cnt > 0 and not is_id and col not in non_imputable_cols:
-                df = df.with_columns(_gated_fill(col, "Unknown").alias(col))
-                report.categorical_nans_filled += null_cnt
-                dag.add_node(
-                    operation="fill_null_value",
-                    df_before=df_before,
-                    df_after=df,
-                    target_column=col,
-                    parameters={"fill_value": "Unknown", "nulls_filled": null_cnt},
-                    duration_ms=(time.perf_counter() - step_start) * 1000,
-                    values_changed=null_cnt,
-                )
 
-        # 4b. Auto-impute numeric missing values (contextual reconstruction with median fallback)
+            if use_engine:
+                norm_mask = triage.touchable_mask(col, "masked_null", row_ids=surviving_ids)
+                if norm_mask.any():
+                    df = df.with_columns(
+                        pl.when(_mask_lit(norm_mask)).then(None).otherwise(pl.col(col)).alias(col)
+                    )
+                impute_mask = triage.touchable_mask(col, "impute", row_ids=surviving_ids)
+                null_cnt = int(impute_mask.sum())
+                if null_cnt > 0:
+                    fill_value: Any = "Unknown"
+                    is_numeric_text = triage.column_roles.get(col) == "numeric_text"
+                    if is_numeric_text:
+                        parsed_s = _parse_numeric_text(df[col]).drop_nulls()
+                        parsed_finite = parsed_s.filter(parsed_s.is_finite())
+                        if parsed_finite.len() > 0:
+                            med_num = float(parsed_finite.median())
+                            fill_value = str(int(round(med_num))) if med_num.is_integer() else str(round(med_num, 4))
+                    df = df.with_columns(_gated_fill(col, fill_value, allow_mask=impute_mask).alias(col))
+                    if is_numeric_text and fill_value != "Unknown":
+                        report.numeric_nans_filled += null_cnt
+                    else:
+                        report.categorical_nans_filled += null_cnt
+                    dag.add_node(
+                        operation="fill_null_value",
+                        df_before=df_before,
+                        df_after=df,
+                        target_column=col,
+                        parameters={"fill_value": fill_value, "nulls_filled": null_cnt},
+                        duration_ms=(time.perf_counter() - step_start) * 1000,
+                        values_changed=null_cnt,
+                    )
+            else:
+                # Legacy fallback when row_intelligence=False
+                df = df.with_columns(
+                    pl.when(pl.col(col).str.strip_chars().str.to_lowercase().is_in(masked_placeholders))
+                    .then(None)
+                    .otherwise(pl.col(col))
+                    .alias(col)
+                )
+                null_cnt = _fillable(col)
+                if null_cnt > 0 and not is_id and col not in non_imputable_cols:
+                    df = df.with_columns(_gated_fill(col, "Unknown").alias(col))
+                    report.categorical_nans_filled += null_cnt
+                    dag.add_node(
+                        operation="fill_null_value",
+                        df_before=df_before,
+                        df_after=df,
+                        target_column=col,
+                        parameters={"fill_value": "Unknown", "nulls_filled": null_cnt},
+                        duration_ms=(time.perf_counter() - step_start) * 1000,
+                        values_changed=null_cnt,
+                    )
+
+        # 4c. Normalize numeric sentinels & auto-impute numeric missing values
         elif dtype.is_numeric() and not is_id and col not in non_imputable_cols:
-            null_cnt = _fillable(col)
+            if use_engine:
+                norm_mask = triage.touchable_mask(col, "masked_null", row_ids=surviving_ids)
+                if norm_mask.any():
+                    df = df.with_columns(
+                        pl.when(_mask_lit(norm_mask)).then(None).otherwise(pl.col(col)).alias(col)
+                    )
+                impute_mask = triage.touchable_mask(col, "impute", row_ids=surviving_ids)
+                if dtype.is_float() and impute_mask.any():
+                    df = df.with_columns(
+                        pl.when(_mask_lit(impute_mask) & pl.col(col).is_nan())
+                        .then(None)
+                        .otherwise(pl.col(col))
+                        .alias(col)
+                    )
+                null_cnt = int(impute_mask.sum())
+            else:
+                impute_mask = None
+                null_cnt = _fillable(col)
+
             if null_cnt > 0:
                 step_start = time.perf_counter()
                 df_before = df.clone()
@@ -1688,13 +1921,20 @@ def clean_data(
                 numeric_candidates = [
                     c for c in df.columns
                     if df[c].dtype.is_numeric()
-                    and not any(p in c.lower() for p in id_patterns)
+                    and not (triage.is_untouchable_column(c) if use_engine else any(p in c.lower() for p in id_patterns))
                     and c not in non_imputable_cols
                 ]
                 reconstructed_series, meta = _contextual_impute_series(df, col, numeric_candidates)
 
                 if reconstructed_series is not None and meta is not None:
-                    if keep_lit is None:
+                    if use_engine and impute_mask is not None:
+                        df = df.with_columns(
+                            pl.when(_mask_lit(impute_mask))
+                            .then(reconstructed_series)
+                            .otherwise(pl.col(col))
+                            .alias(col)
+                        )
+                    elif keep_lit is None:
                         df = df.with_columns(reconstructed_series.alias(col))
                     else:
                         df = df.with_columns(
@@ -1703,10 +1943,15 @@ def clean_data(
                             .otherwise(pl.col(col))
                             .alias(col)
                         )
-                    # Handle any residual nulls with median
+                    # Handle any residual nulls within authorized cells with median
                     res_med = df[col].median()
                     if res_med is not None and df[col].null_count() > 0:
-                        df = df.with_columns(_gated_fill(col, res_med).alias(col))
+                        if use_engine and impute_mask is not None:
+                            rem_mask = impute_mask & df[col].is_null().to_numpy().astype(bool)
+                            if rem_mask.any():
+                                df = df.with_columns(_gated_fill(col, res_med, allow_mask=rem_mask).alias(col))
+                        else:
+                            df = df.with_columns(_gated_fill(col, res_med).alias(col))
 
                     report.numeric_nans_filled += null_cnt
                     dag.add_node(
@@ -1726,7 +1971,7 @@ def clean_data(
                 else:
                     med_val = df[col].median()
                     if med_val is not None:
-                        df = df.with_columns(_gated_fill(col, med_val).alias(col))
+                        df = df.with_columns(_gated_fill(col, med_val, allow_mask=impute_mask).alias(col))
                         report.numeric_nans_filled += null_cnt
                         dag.add_node(
                             operation="fill_null_median",
@@ -1737,10 +1982,49 @@ def clean_data(
                             duration_ms=(time.perf_counter() - step_start) * 1000,
                             values_changed=null_cnt,
                         )
+        elif dtype.is_numeric() and use_engine:
+            # Even in non-imputable columns, normalize explicit FIX masked sentinels (-999/-9999) to None
+            # when authorized by the triage engine (so sentinels never pollute stats).
+            norm_mask = triage.touchable_mask(col, "masked_null", row_ids=surviving_ids)
+            if norm_mask.any():
+                df = df.with_columns(
+                    pl.when(_mask_lit(norm_mask)).then(None).otherwise(pl.col(col)).alias(col)
+                )
                 
+    nulls_after = int(df.null_count().sum_horizontal().item()) if (df.height > 0 and df.width > 0) else 0
+    cells_after = df.height * max(1, df.width)
+    comp_before = round(((cells_before - nulls_before) / cells_before) * 100.0, 2) if (original_height > 0 and original_width > 0) else 0.0
+    comp_after = round(((cells_after - nulls_after) / cells_after) * 100.0, 2) if (df.height > 0 and df.width > 0) else 0.0
+    report.before_after = [
+        {
+            "metric": "Completeness Score",
+            "before": comp_before,
+            "after": comp_after,
+            "delta": round(comp_after - comp_before, 2),
+        },
+        {
+            "metric": "Row Count",
+            "before": original_height,
+            "after": df.height,
+            "delta": df.height - original_height,
+        },
+        {
+            "metric": "Duplicate Rows Removed",
+            "before": report.duplicate_rows_removed,
+            "after": 0,
+            "delta": -report.duplicate_rows_removed,
+        },
+        {
+            "metric": "Non-Data Junk Rows",
+            "before": report.non_data_rows_dropped,
+            "after": 0,
+            "delta": -report.non_data_rows_dropped,
+        },
+    ]
+
     report.timing_ms = (time.perf_counter() - start_time) * 1000
     report.finalize()
-    
+
     return df, report, dag
 
 # ─── Dataset Info (Polars) ───────────────────────────────────────────────────
@@ -1759,13 +2043,17 @@ def get_dataset_info(df: pl.DataFrame) -> dict[str, Any]:
             "memory_usage_mb": 0.0,
         }
 
-    summary_df = df.describe() 
-    # summary_df has columns: "statistic", col1, col2...
-    summary_dict = summary_df.to_dict(as_series=False)
-    
-    # Convert 'statistic' column to keys for better structure?
-    # Or just keep it.
-    
+    # Polars reserves "statistic" for the describe() row labels.
+    if "statistic" in df.columns:
+        label = "_statistic"
+        while label in df.columns:
+            label = "_" + label
+        summary_df = df.rename({"statistic": label}).describe()
+        summary_dict = summary_df.to_dict(as_series=False)
+        summary_dict[label], summary_dict["statistic"] = summary_dict["statistic"], summary_dict[label]
+    else:
+        summary_dict = df.describe().to_dict(as_series=False)
+
     # Convert DataFrame to dictionaries for preview
     # serialize_rows handles NaN -> None conversion which is safer for JSON
     rows = df.head(PREVIEW_ROW_COUNT)
@@ -1788,7 +2076,7 @@ def get_dataset_info(df: pl.DataFrame) -> dict[str, Any]:
             "percentage": round(c / df.height * 100 if df.height else 0, 2)
         }
 
-    numeric_cols = [c for c, t in df.schema.items() if t in (pl.Int64, pl.Float64, pl.Int32, pl.Float32)]
+    numeric_cols = [c for c, dtype in df.schema.items() if dtype.is_numeric()]
     cat_cols = [c for c in df.columns if c not in numeric_cols]
     
     return {
@@ -1798,7 +2086,7 @@ def get_dataset_info(df: pl.DataFrame) -> dict[str, Any]:
         "summary": summary_dict,
         "preview": preview,
         "missing_values": missing_per_col,
-        "duplicate_rows": 0, # Expensive to check again
+        "duplicate_rows": df.height - df.n_unique(),
         "numeric_columns": numeric_cols,
         "categorical_columns": cat_cols,
         "memory_usage_mb": round(df.estimated_size() / (1024*1024), 2)

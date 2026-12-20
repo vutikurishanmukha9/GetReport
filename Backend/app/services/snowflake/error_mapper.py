@@ -45,10 +45,16 @@ def sanitize_snowflake_error(error: Exception | str) -> str:
     """
     raw_msg = str(error)
 
-    # 1. Strip any potential private keys, passwords, or tokens from error text
+    # 1. Strip any potential private keys, passwords, tokens, URL creds, or auth secrets from error text
     cleaned_msg = re.sub(r"(-----BEGIN [A-Z ]+ PRIVATE KEY-----.*?-----END [A-Z ]+ PRIVATE KEY-----)", "[REDACTED_KEY]", raw_msg, flags=re.DOTALL)
-    cleaned_msg = re.sub(r"(password\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]", cleaned_msg, flags=re.IGNORECASE)
-    cleaned_msg = re.sub(r"(token\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]", cleaned_msg, flags=re.IGNORECASE)
+    cleaned_msg = re.sub(r"([a-zA-Z]+://)[^/@\s]+:[^/@\s]+@", r"\1[REDACTED]@", cleaned_msg)
+    cleaned_msg = re.sub(
+        r"((?:password|passphrase|token|secret|api_key|private_key)\s*[:=]\s*)[^\s,;]+",
+        r"\1[REDACTED]",
+        cleaned_msg,
+        flags=re.IGNORECASE,
+    )
+    cleaned_msg = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1[REDACTED]", cleaned_msg, flags=re.IGNORECASE)
 
     # 2. Extract error code (e.g. '390100 (08004):' or '000606')
     code_match = re.search(r"\b(\d{6})\b", cleaned_msg)

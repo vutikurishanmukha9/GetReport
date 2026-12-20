@@ -44,14 +44,14 @@ export class ErrorBoundary extends Component<Props, State> {
         errorMessage.includes("Importing a module script failed");
 
       return (
-        <div className="w-full rounded-2xl border border-destructive/30 bg-destructive/5 p-6 sm:p-8 space-y-4 my-4 animate-in fade-in duration-200">
+        <div className="my-4 w-full space-y-4 rounded-lg border border-destructive/40 bg-card p-5 sm:p-6" role="alert">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center border border-destructive/20 shrink-0">
-              <AlertTriangle className="h-5 w-5" />
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h3 className="text-base font-bold text-foreground">
-                {isChunkError ? "Application Updated" : (this.props.fallbackTitle || "Something went wrong in this module")}
+                {isChunkError ? "Application updated" : (this.props.fallbackTitle ? `${this.props.fallbackTitle} could not load` : "This section could not load")}
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {isChunkError
@@ -60,12 +60,6 @@ export class ErrorBoundary extends Component<Props, State> {
               </p>
             </div>
           </div>
-
-          {this.state.error && (
-            <div className="p-3 rounded-xl bg-background/80 border border-destructive/20 font-mono text-xs text-destructive overflow-x-auto max-h-32">
-              {errorMessage}
-            </div>
-          )}
 
           <div className="flex items-center gap-2 pt-1">
             {isChunkError ? (

@@ -79,13 +79,35 @@ class AutoMLMatrixPreprocessor:
         if not candidate_cols:
             raise ValueError("No valid predictive features remaining after filtering ID/timestamp columns.")
 
-        # 4. Process features (numerics & categoricals)
-        feature_arrays: List[np.ndarray] = []
+        # 4. Split row indices BEFORE fitting imputers, ordinal maps, and scaler (zero train/test leakage)
+        stratify = None
+        if task_type in (TaskType.BINARY_CLASSIFICATION, TaskType.MULTICLASS_CLASSIFICATION):
+            _, counts = np.unique(y, return_counts=True)
+            if np.min(counts) >= 2:
+                stratify = y
+
+        indices = np.arange(len(valid_df))
+        train_idx, test_idx, y_train, y_test = train_test_split(
+            indices,
+            y,
+            test_size=test_size,
+            random_state=self.random_state,
+            stratify=stratify,
+        )
+        train_df = valid_df[train_idx]
+        test_df = valid_df[test_idx]
+
+        # 5. Process features using statistics derived strictly from training fold
+        train_arrays: List[np.ndarray] = []
+        test_arrays: List[np.ndarray] = []
         final_feature_names: List[str] = []
+        numeric_medians: Dict[str, float] = {}
+        categorical_maps: Dict[str, Dict[Any, int]] = {}
 
         for col in candidate_cols:
-            series = valid_df[col]
-            dtype = series.dtype
+            train_series = train_df[col]
+            test_series = test_df[col]
+            dtype = train_series.dtype
 
             # Numeric handling
             if dtype in (
@@ -93,72 +115,77 @@ class AutoMLMatrixPreprocessor:
                 pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64,
                 pl.Float32, pl.Float64
             ):
-                arr = series.to_numpy().astype(np.float64)
-                # Check for constant column or extreme values
-                valid_mask = np.isfinite(arr) & (np.abs(arr) <= 1e12)
-                valid_vals = arr[valid_mask]
+                tr_arr = train_series.to_numpy().astype(np.float64)
+                tr_valid_mask = np.isfinite(tr_arr) & (np.abs(tr_arr) <= 1e12)
+                tr_valid_vals = tr_arr[tr_valid_mask]
                 with np.errstate(all="ignore"):
-                    if len(valid_vals) == 0 or np.std(valid_vals) < 1e-7:
+                    if len(tr_valid_vals) == 0 or np.std(tr_valid_vals) < 1e-7:
                         continue
 
-                    # Leakage check: perfect correlation with continuous target
-                    if task_type == TaskType.REGRESSION and len(valid_vals) == len(arr):
-                        std_arr = np.std(arr)
-                        std_y = np.std(y)
+                    # Leakage check on training fold only
+                    if task_type == TaskType.REGRESSION and len(tr_valid_vals) == len(tr_arr):
+                        std_arr = np.std(tr_arr)
+                        std_y = np.std(y_train)
                         if std_arr > 1e-7 and std_y > 1e-7:
-                            corr = np.corrcoef(arr, y)[0, 1]
+                            corr = np.corrcoef(tr_arr, y_train)[0, 1]
                             if np.abs(corr) > 0.99:
                                 continue  # Potential leakage or duplicate
 
-                # Impute missing and non-finite values with median
-                median_val = float(np.median(valid_vals)) if len(valid_vals) > 0 else 0.0
-                arr = np.where(~valid_mask, median_val, arr)
-                arr = np.clip(arr, -1e9, 1e9).astype(np.float32)
+                # Fit median strictly on training partition
+                median_val = float(np.median(tr_valid_vals)) if len(tr_valid_vals) > 0 else 0.0
+                numeric_medians[col] = median_val
 
-                feature_arrays.append(arr.reshape(-1, 1))
+                tr_arr = np.where(~tr_valid_mask, median_val, tr_arr)
+                tr_arr = np.clip(tr_arr, -1e9, 1e9).astype(np.float32)
+
+                te_arr = test_series.to_numpy().astype(np.float64)
+                te_valid_mask = np.isfinite(te_arr) & (np.abs(te_arr) <= 1e12)
+                te_arr = np.where(~te_valid_mask, median_val, te_arr)
+                te_arr = np.clip(te_arr, -1e9, 1e9).astype(np.float32)
+
+                train_arrays.append(tr_arr.reshape(-1, 1))
+                test_arrays.append(te_arr.reshape(-1, 1))
                 final_feature_names.append(col)
 
             # Categorical handling
             elif dtype in (pl.Utf8, pl.Categorical, pl.Boolean):
-                n_unique = series.drop_nulls().n_unique()
+                n_unique = train_series.drop_nulls().n_unique()
                 # Ignore very high cardinality strings (like descriptions, URLs, names)
                 if n_unique < 2 or n_unique > 30:
                     continue
 
-                # Frequency / ordinal encode
-                val_counts = series.value_counts()
+                # Fit ordinal map on training fold only
+                val_counts = train_series.value_counts()
                 top_vals = [row[0] for row in val_counts.rows() if row[0] is not None][:30]
                 val_map = {val: idx + 1 for idx, val in enumerate(top_vals)}
+                categorical_maps[col] = {val if isinstance(val, (str, bool, int)) else str(val): idx for val, idx in val_map.items()}
 
-                encoded = np.array([val_map.get(v, 0) for v in series.to_list()], dtype=np.float64)
-                feature_arrays.append(encoded.reshape(-1, 1))
+                tr_encoded = np.array([val_map.get(v, 0) for v in train_series.to_list()], dtype=np.float64)
+                te_encoded = np.array([val_map.get(v, 0) for v in test_series.to_list()], dtype=np.float64)
+                train_arrays.append(tr_encoded.reshape(-1, 1))
+                test_arrays.append(te_encoded.reshape(-1, 1))
                 final_feature_names.append(col)
 
-        if not feature_arrays:
+        if not train_arrays:
             raise ValueError("No predictive features with sufficient variance remaining.")
 
-        X = np.hstack(feature_arrays).astype(np.float32)
-        X = np.nan_to_num(X, nan=0.0, posinf=1e6, neginf=-1e6)
-        X = np.clip(X, -1e9, 1e9)
+        X_train_raw = np.hstack(train_arrays).astype(np.float32)
+        X_train_raw = np.clip(np.nan_to_num(X_train_raw, nan=0.0, posinf=1e6, neginf=-1e6), -1e9, 1e9)
+        X_test_raw = np.hstack(test_arrays).astype(np.float32)
+        X_test_raw = np.clip(np.nan_to_num(X_test_raw, nan=0.0, posinf=1e6, neginf=-1e6), -1e9, 1e9)
 
-        # 5. Robust scaling for consistent model stability
+        # 6. Robust scaling fitted strictly on training split and persisted for inference parity
         scaler = RobustScaler()
-        X_scaled = scaler.fit_transform(X).astype(np.float32)
-        X_scaled = np.nan_to_num(X_scaled, nan=0.0, posinf=0.0, neginf=0.0)
+        X_train = np.nan_to_num(scaler.fit_transform(X_train_raw).astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+        X_test = np.nan_to_num(scaler.transform(X_test_raw).astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
 
-        # 6. Stratified / Standard train-test split
-        stratify = None
-        if task_type in (TaskType.BINARY_CLASSIFICATION, TaskType.MULTICLASS_CLASSIFICATION):
-            _, counts = np.unique(y, return_counts=True)
-            if np.min(counts) >= 2:
-                stratify = y
-
-        X_train, X_test, y_train, y_test = train_test_split(
-            X_scaled,
-            y,
-            test_size=test_size,
-            random_state=self.random_state,
-            stratify=stratify
-        )
+        meta["preprocessor_meta"] = {
+            "version": 1,
+            "feature_names": final_feature_names,
+            "numeric_medians": numeric_medians,
+            "categorical_maps": categorical_maps,
+            "scaler_center": scaler.center_.tolist(),
+            "scaler_scale": scaler.scale_.tolist(),
+        }
 
         return X_train, X_test, y_train, y_test, final_feature_names, meta

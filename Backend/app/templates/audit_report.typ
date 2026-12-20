@@ -328,6 +328,7 @@
   let a-count = cs-cols.filter(c => c.at("grade", default: "") == "A").len()
   let low = cs.at("low_confidence_count", default: 0)
   let excluded = nz(metadata.at("excluded_columns", default: ()), ())
+  let const-cols = nz(metadata.at("constant_columns", default: ()), ())
 
   section(
     "Executive Summary",
@@ -346,6 +347,7 @@
     "Scoring reconciliation",
     [
       Overall grade is *#grade* with a quality index of #fmt-pct(dqi). #fmt-num(a-count) high-confidence columns reached Grade A.
+      #if const-cols.len() > 0 [ Zero-variance and constant column exclusions: #const-cols.join(", "). ]
       #if excluded.len() > 0 [ All non-analytical columns excluded from analysis: #excluded.join(", "). ]
     ],
   )
@@ -386,11 +388,12 @@
   )
 
   let cell(v) = text(fill: if v < 60 { score-color(v) } else { c-text })[#fmt-pct(calc.round(v), digits: 0)]
+  let sorted-cs = cs-cols.sorted(key: r => (r.at("overall", default: 100), r.at("column", default: "")))
 
   tbl(
     (2.4fr, 0.7fr, 1fr, 1fr, 1fr, 1fr),
     ("Column", "Grade", "Complete", "Consistent", "Valid", "Stable"),
-    cs-cols.map(r => (
+    sorted-cs.map(r => (
       b(r.at("column", default: "—")),
       text(weight: "bold", fill: grade-color(r.at("grade", default: "C")))[#r.at("grade", default: "C")],
       cell(r.at("completeness", default: 0)),
@@ -424,12 +427,16 @@
   tbl(
     (1.8fr, 1.2fr, 0.9fr, 3fr),
     ("Entity type", "Column", "Risk", "Masking and isolation policy"),
-    pii.map(r => (
-      b(r.at("entity", default: "—")),
-      r.at("column", default: "—"),
-      tag(r.at("risk", default: "—"), color: sev-color(r.at("risk", default: ""))),
-      text(fill: c-mute)[#r.at("policy", default: "—")],
-    )),
+    pii.map(r => {
+      let ent = str(r.at("entity", default: "—"))
+      let ent-label = if ent == "CREDIT_CARD" { "Credit Card Number (PAN)" } else if ent == "SSN" { "Social Security Number (SSN)" } else if ent == "API_KEY" { "API Key / Secret (API_KEY)" } else if ent == "EMAIL" { "Email Address (EMAIL)" } else if ent == "PHONE" { "Phone Number (PHONE)" } else if ent == "IPV4" { "IPv4 Address (IPV4)" } else { ent }
+      (
+        b(ent-label),
+        r.at("column", default: "—"),
+        tag(r.at("risk", default: "—"), color: sev-color(r.at("risk", default: ""))),
+        text(fill: c-mute)[#r.at("policy", default: "—")],
+      )
+    }),
   )
 }
 
@@ -471,6 +478,25 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #let dec = field(analysis, "analysis_decisions")
+#let warehouse-meta = field(analysis, "snowflake_meta")
+#let warehouse-profile = field(warehouse-meta, "profile")
+#if warehouse-meta != none {
+  let sampled = field(warehouse-meta, "sampled") == true
+  let truncated = field(warehouse-meta, "truncated") == true
+  let scope = if sampled and truncated { "Sampled and truncated at the extract limit" }
+    else if truncated { "Truncated at the extract limit" }
+    else if sampled { "Sampled results" }
+    else { "Complete results for the submitted query" }
+  [*Snowflake extract.* #scope #if field(warehouse-meta, "total_rows") != none [· #fmt-num(field(warehouse-meta, "total_rows")) rows]]
+}
+#if ("partial", "unavailable").contains(field(warehouse-profile, "profile_status")) [
+  Some warehouse column measurements are unavailable.
+]
+#for step in analysis.at("analysis_steps", default: ()) {
+  if step.at("status", default: "") == "failed" [
+    Analysis unavailable for #step.at("name").replace("_", " ").
+  ]
+}
 #if dec != none and listify(dec, key: "decisions").len() > 0 {
   section("Analysis Decisions", sub: "Which analytical modules ran, and the preconditions that gated them.")
 
@@ -626,7 +652,12 @@
     sub: "Location, spread and skew. Identifier and sensitive columns are excluded.",
   )
 
-  let visible = stats.pairs().filter(p => not hidden-cols.contains(lower(p.at(0))))
+  let visible = stats.pairs()
+    .filter(p => not hidden-cols.contains(lower(p.at(0))))
+    .sorted(key: p => {
+      let sv = p.at(1).at("std", default: 0)
+      if type(sv) in (int, float) { -calc.abs(sv) } else { 0 }
+    })
 
   tbl(
     (1.8fr, 1.1fr, 1.1fr, 1.1fr, 1.1fr, 1.1fr, 0.8fr),
@@ -686,7 +717,7 @@
     let get-r(p) = p.at("r_value", default: p.at("value", default: 0))
     let get-a(p) = p.at("column_a", default: p.at("col_a", default: "—"))
     let get-b(p) = p.at("column_b", default: p.at("col_b", default: "—"))
-    let collinear = corrs.filter(p => calc.abs(get-r(p)) >= 0.90)
+    let collinear = corrs.filter(p => p.at("is_multicollinear", default: false) or calc.abs(get-r(p)) >= 0.90 or calc.abs(p.at("spearman_rho", default: 0)) >= 0.90)
 
     if collinear.len() > 0 {
       note(
@@ -747,6 +778,15 @@
       )),
       right: (2,),
     )
+    let tsa = field(analysis, "time_series_analysis")
+    if tsa != none and tsa.at("mixed_date_formats", default: false) == true {
+      let cols = listify(field(tsa, "mixed_date_columns"))
+      let fmts = listify(field(tsa, "detected_formats"))
+      let col-txt = if cols.len() > 0 { cols.join(", ") } else { str(tsa.at("time_column", default: "date column")) }
+      let fmt-txt = if fmts.len() > 0 { " (" + fmts.join(", ") + ")" } else { "" }
+      v(8pt)
+      note("Data integrity note", [Mixed date formats detected across #col-txt#fmt-txt — timestamps parsed flexibly prior to trend testing.], tone: c-warn)
+    }
   } else if type(ts) == dictionary {
     section("Time-Series Analysis", sub: "Monotonic trend testing and date-format robustness.")
 
@@ -901,7 +941,7 @@
 #if scan.len() > 0 {
   section(
     "Data Security & Text Hazards",
-    sub: "Formula, script, SQL and prompt-injection payloads, and character-encoding damage.",
+    sub: "Formula, script, SQL and prompt injection payloads, and character-encoding damage.",
   )
   tbl(
     (2.2fr, 1fr, 0.9fr, 3fr),

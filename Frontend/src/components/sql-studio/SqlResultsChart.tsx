@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
+import { readChartTheme } from "@/lib/chart-theme";
 import { BarChart3, LineChart, ScatterChart } from "lucide-react";
 import {
   Select,
@@ -54,9 +55,7 @@ export function SqlResultsChart({ columns, records, numericCols }: SqlResultsCha
     const instance = echarts.init(el, undefined, { renderer: "svg" });
     chartInstanceRef.current = instance;
 
-    const accentColor = isDark ? "#34D399" : "#800000";
-    const textColor = isDark ? "#A1A1AA" : "#57534E";
-    const gridColor = isDark ? "rgba(255,255,255,0.08)" : "rgba(28,25,23,0.1)";
+    const { brand: accentColor, mutedText: textColor, line: gridColor, text, surface } = readChartTheme();
 
     const xLabels = slicedRecords.map((row) => String(row[resolvedX] ?? "null"));
     const yValues = slicedRecords.map((row) => {
@@ -73,9 +72,9 @@ export function SqlResultsChart({ columns, records, numericCols }: SqlResultsCha
       backgroundColor: "transparent",
       tooltip: {
         trigger: isScatter ? "item" : "axis",
-        backgroundColor: isDark ? "#12151F" : "#FFFFFF",
-        borderColor: isDark ? "rgba(255,255,255,0.14)" : "#D6D3D1",
-        textStyle: { color: isDark ? "#F4F4F5" : "#1C1917", fontSize: 12 },
+        backgroundColor: surface,
+        borderColor: gridColor,
+        textStyle: { color: text, fontSize: 12 },
       },
       grid: {
         top: 24,
@@ -158,16 +157,16 @@ export function SqlResultsChart({ columns, records, numericCols }: SqlResultsCha
 
   if (columns.length === 0 || records.length === 0) {
     return (
-      <div className="rounded-xl border border-stone-300/80 dark:border-white/10 bg-white dark:bg-[#0D0F16] p-8 text-center text-xs font-mono text-stone-500 dark:text-zinc-400">
+      <div className="rounded-xl border border-border bg-card p-8 text-center text-xs font-mono text-muted-foreground">
         No result rows available to plot.
       </div>
     );
   }
 
   return (
-    <div className="rounded-xl border border-stone-300/90 dark:border-white/10 bg-white dark:bg-[#0D0F16] overflow-hidden">
-      <div className="px-3.5 py-2.5 border-b border-stone-200 dark:border-white/10 bg-[#FAF8F5] dark:bg-[#12151F] flex flex-wrap items-center justify-between gap-2.5">
-        <div className="inline-flex items-center p-0.5 rounded-[7px] border border-stone-300/80 dark:border-white/10 bg-white dark:bg-[#0B0D13] gap-0.5">
+    <div className="rounded-xl border border-border bg-card overflow-hidden">
+      <div className="px-3.5 py-2.5 border-b border-border bg-card flex flex-wrap items-center justify-between gap-2.5">
+        <div className="inline-flex items-center p-0.5 rounded-[7px] border border-border bg-card gap-0.5">
           {CHART_TYPES.map((ct) => {
             const Icon = ct.icon;
             const active = chartType === ct.id;
@@ -178,8 +177,8 @@ export function SqlResultsChart({ columns, records, numericCols }: SqlResultsCha
                 onClick={() => setChartType(ct.id)}
                 className={`px-2 py-1 rounded-[5px] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
                   active
-                    ? "bg-[#800000] text-white dark:bg-white dark:text-zinc-950"
-                    : "text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <Icon className="h-3 w-3" />
@@ -191,7 +190,7 @@ export function SqlResultsChart({ columns, records, numericCols }: SqlResultsCha
 
         <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
           <div className="inline-flex items-center gap-1.5">
-            <span className="text-[11px] text-stone-500 dark:text-zinc-400">X:</span>
+            <span className="text-[11px] text-muted-foreground">X:</span>
             <Select value={resolvedX} onValueChange={setXCol}>
               <SelectTrigger className="h-7 w-auto min-w-[6.5rem] rounded-[6px] text-xs font-mono px-2">
                 <SelectValue />
@@ -207,7 +206,7 @@ export function SqlResultsChart({ columns, records, numericCols }: SqlResultsCha
           </div>
 
           <div className="inline-flex items-center gap-1.5">
-            <span className="text-[11px] text-stone-500 dark:text-zinc-400">Y:</span>
+            <span className="text-[11px] text-muted-foreground">Y:</span>
             <Select value={resolvedY} onValueChange={setYCol}>
               <SelectTrigger className="h-7 w-auto min-w-[6.5rem] rounded-[6px] text-xs font-mono px-2">
                 <SelectValue />
@@ -223,14 +222,16 @@ export function SqlResultsChart({ columns, records, numericCols }: SqlResultsCha
           </div>
 
           {records.length > 60 && (
-            <span className="text-[10px] text-stone-500 dark:text-zinc-400">
+            <span className="text-[10px] text-muted-foreground">
               Showing first 60 rows
             </span>
           )}
         </div>
       </div>
 
-      <div ref={containerRef} className="w-full h-[320px] p-2" aria-label="SQL Result Chart" />
+      <div role="img" aria-label="SQL Result Chart">
+        <div ref={containerRef} className="h-[320px] w-full p-2" aria-hidden="true" />
+      </div>
     </div>
   );
 }

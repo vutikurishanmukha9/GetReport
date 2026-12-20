@@ -13,6 +13,7 @@ import sqlglot.expressions as exp
 # Strict Regex: alphanumeric, hyphens, underscores, dots (e.g. "xy12345.us-east-1" or "org-account")
 ACCOUNT_REGEX = re.compile(r"^[a-zA-Z0-9_\-]+(\.[a-zA-Z0-9_\-]+)*$")
 ALLOWED_AUTHENTICATORS: Set[str] = {"snowflake", "snowflake_jwt"}
+ACCOUNT_HOST_SUFFIX = ".snowflakecomputing.com"
 
 
 def validate_account_identifier(account: str) -> bool:
@@ -28,6 +29,23 @@ def validate_account_identifier(account: str) -> bool:
     return bool(ACCOUNT_REGEX.match(account.strip()))
 
 
+def normalize_account_identifier(account: str) -> Optional[str]:
+    """Accept an account identifier or its Snowflake connection hostname."""
+    identifier = account.strip()
+    is_url = identifier.lower().startswith("https://")
+    if is_url:
+        identifier = identifier[len("https://"):].removesuffix("/")
+
+    if identifier.lower().endswith(ACCOUNT_HOST_SUFFIX):
+        identifier = identifier[:-len(ACCOUNT_HOST_SUFFIX)]
+    elif is_url:
+        return None
+
+    if identifier != identifier.strip() or not validate_account_identifier(identifier):
+        return None
+    return identifier
+
+
 def quote_ident(ident: str) -> str:
     """
     Safely quotes and escapes a Snowflake SQL object identifier.
@@ -35,6 +53,10 @@ def quote_ident(ident: str) -> str:
     """
     cleaned = ident.replace('"', '""')
     return f'"{cleaned}"'
+
+
+def uses_table_sampling(query: str) -> bool:
+    return sqlglot.parse_one(query, read="snowflake").find(exp.TableSample) is not None
 
 
 def validate_sql_query(sql_text: str) -> Tuple[bool, str, Optional[str]]:
@@ -77,6 +99,11 @@ def validate_sql_query(sql_text: str) -> Tuple[bool, str, Optional[str]]:
     # Must be a Query (Select, Union, Intersect, Except)
     if not isinstance(root_expr, exp.Query):
         return False, "", "Only analytical read queries (SELECT / CTE) are supported."
+
+    # Deep AST walk so nested mutations, commands, or dangerous calls inside CTEs/subqueries cannot bypass
+    for node in root_expr.walk():
+        if isinstance(node, banned_types):
+            return False, "", f"Operation not allowed: nested {node.key.upper()} operations are prohibited."
 
     # Clean query text: strips comments and normalizes
     clean_sql = root_expr.sql(dialect="snowflake", comments=False).rstrip(";").strip()

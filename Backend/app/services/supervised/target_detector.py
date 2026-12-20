@@ -95,6 +95,9 @@ class TargetInferenceService:
             if n_unique <= 1:
                 continue
 
+            if self.infer_task_type(df, col) == TaskType.UNKNOWN:
+                continue
+
             is_numeric = series.dtype in (
                 pl.Int8, pl.Int16, pl.Int32, pl.Int64,
                 pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64,

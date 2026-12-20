@@ -1,12 +1,15 @@
+from collections import OrderedDict
 from enum import IntEnum
 import logging
 import math
 import os
 import re
 import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 import polars as pl
 from pydantic import BaseModel, Field
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -163,13 +166,28 @@ class SupersetEngine:
     """
 
     def __init__(self):
-        # In-memory LRU cache: file_path -> (mtime, pl.DataFrame)
-        self._df_cache: Dict[str, Tuple[float, pl.DataFrame]] = {}
+        # Bounded LRU caches sized for Render Free Tier (512 MB RAM)
+        self._df_cache: "OrderedDict[str, Tuple[float, pl.DataFrame]]" = OrderedDict()
         # Zero-copy Task ID -> in-memory DataFrame cache directly from main pipeline
-        self._task_df_cache: Dict[str, pl.DataFrame] = {}
+        self._task_df_cache: "OrderedDict[str, pl.DataFrame]" = OrderedDict()
         # Schema cache: task_id -> pre-computed schema & default chart
-        self._schema_cache: Dict[str, Dict[str, Any]] = {}
+        self._schema_cache: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._cache_lock = threading.Lock()
+
+    def _max_cache_items(self) -> int:
+        return max(2, int(getattr(settings, "MAX_DATASET_CACHE_ITEMS", 8)))
+
+    def _put_task_df_locked(self, task_id: str, df: pl.DataFrame) -> None:
+        self._task_df_cache[task_id] = df
+        self._task_df_cache.move_to_end(task_id)
+        while len(self._task_df_cache) > self._max_cache_items():
+            self._task_df_cache.popitem(last=False)
+
+    def _put_path_df_locked(self, file_path: str, mtime: float, df: pl.DataFrame) -> None:
+        self._df_cache[file_path] = (mtime, df)
+        self._df_cache.move_to_end(file_path)
+        while len(self._df_cache) > self._max_cache_items():
+            self._df_cache.popitem(last=False)
 
     def prewarm_dataset(
         self,
@@ -183,18 +201,12 @@ class SupersetEngine:
         Eliminates cold Parquet disk read latency when switching to the BI studio.
         """
         with self._cache_lock:
-            self._task_df_cache[task_id] = df
-            if len(self._task_df_cache) > 20:
-                oldest_task = next(iter(self._task_df_cache))
-                del self._task_df_cache[oldest_task]
+            self._put_task_df_locked(task_id, df)
 
             if file_path:
                 try:
                     mtime = os.path.getmtime(file_path) if os.path.exists(file_path) else time.time()
-                    self._df_cache[file_path] = (mtime, df)
-                    if len(self._df_cache) > 20:
-                        oldest_key = next(iter(self._df_cache))
-                        del self._df_cache[oldest_key]
+                    self._put_path_df_locked(file_path, mtime, df)
                 except Exception:
                     pass
         logger.info("Pre-warmed in-memory BI engine cache for task: %s (%d rows, %d cols)", task_id, df.height, df.width)
@@ -202,13 +214,15 @@ class SupersetEngine:
     def invalidate_task(self, task_id: str, file_path: Optional[str] = None) -> None:
         """Evict cached DataFrame and schema entries for a task (e.g. after concept derivation)."""
         with self._cache_lock:
-            self._task_df_cache.pop(task_id, None)
+            prev_df = self._task_df_cache.pop(task_id, None)
             self._schema_cache.pop(task_id, None)
             task_marker = f"cleaned_{task_id}.parquet"
             stale_paths = [
                 key
-                for key in self._df_cache
-                if (file_path and key == file_path) or task_marker in key
+                for key, (_, cached_df) in self._df_cache.items()
+                if (file_path and key == file_path)
+                or task_marker in key
+                or (prev_df is not None and cached_df is prev_df)
             ]
             for key in stale_paths:
                 del self._df_cache[key]
@@ -220,6 +234,7 @@ class SupersetEngine:
         with self._cache_lock:
             cached_df = self._task_df_cache.get(task_id)
             if cached_df is not None:
+                self._task_df_cache.move_to_end(task_id)
                 return cached_df
 
         from app.services.task_manager import title_task_manager
@@ -243,7 +258,8 @@ class SupersetEngine:
         with self._cache_lock:
             cached = self._df_cache.get(file_path)
             if cached and cached[0] == mtime:
-                self._task_df_cache[task_id] = cached[1]
+                self._df_cache.move_to_end(file_path)
+                self._put_task_df_locked(task_id, cached[1])
                 return cached[1]
 
         # Read from disk outside the lock to avoid blocking concurrent requests
@@ -253,11 +269,8 @@ class SupersetEngine:
             df = pl.read_csv(file_path)
 
         with self._cache_lock:
-            if len(self._df_cache) > 20:
-                oldest_key = next(iter(self._df_cache))
-                del self._df_cache[oldest_key]
-            self._df_cache[file_path] = (mtime, df)
-            self._task_df_cache[task_id] = df
+            self._put_path_df_locked(file_path, mtime, df)
+            self._put_task_df_locked(task_id, df)
             return df
 
     def introspect_dataset(self, task_id: str) -> Dict[str, Any]:
@@ -660,7 +673,8 @@ class SupersetEngine:
         num_records = len(records)
         top_rec = records[0]
         top_cat = str(top_rec.get(dimension, "N/A"))
-        top_val = float(top_rec.get("value", 0))
+        raw_top_val = top_rec.get("value")
+        top_val = float(raw_top_val) if raw_top_val is not None else 0.0
 
         # 1. Metric-Aware Category Leadership / Distribution
         if metric_type == "average":
@@ -702,7 +716,8 @@ class SupersetEngine:
             cum_sum = 0
             needed_cats = 0
             for r in records:
-                cum_sum += float(r.get("value", 0))
+                rv = r.get("value")
+                cum_sum += float(rv) if rv is not None else 0.0
                 needed_cats += 1
                 if cum_sum >= total_sum * 0.60:
                     break
@@ -735,8 +750,10 @@ class SupersetEngine:
         # 4. Temporal Velocity (Interval-over-Interval % Change)
         if (time_grain or chart_type in ("echarts_line", "echarts_area")) and len(records) >= 2:
             try:
-                prev_val = float(records[-2].get("value", 0))
-                curr_val = float(records[-1].get("value", 0))
+                raw_prev = records[-2].get("value")
+                raw_curr = records[-1].get("value")
+                prev_val = float(raw_prev) if raw_prev is not None else 0.0
+                curr_val = float(raw_curr) if raw_curr is not None else 0.0
                 if prev_val != 0:
                     growth = ((curr_val - prev_val) / abs(prev_val)) * 100
                     direction = "expanded" if growth >= 0 else "contracted"
@@ -759,7 +776,8 @@ class SupersetEngine:
             std_dev = math.sqrt(variance)
             if std_dev > 0:
                 for r in records[:3]:
-                    val = float(r.get("value", 0))
+                    rv = r.get("value")
+                    val = float(rv) if rv is not None else 0.0
                     z_score = (val - mean) / std_dev
                     if z_score >= 2.0:
                         cat_name = str(r.get(dimension, "N/A"))
@@ -933,10 +951,10 @@ class SupersetEngine:
             if m_col.dtype.is_numeric():
                 # Filter out nulls, non-finite values, sentinels, and extreme overflow numbers
                 clean_m = m_col.filter(
-                    m_col.is_not_null() & 
-                    m_col.is_finite() & 
-                    (m_col > -900.0) & 
-                    (m_col < 1e15)
+                    m_col.is_not_null() &
+                    m_col.is_finite() &
+                    ~m_col.is_in([-999.0, -9999.0, 9999.0, 99999.0]) &
+                    (m_col.abs() < 1e15)
                 )
                 if len(clean_m) > 0:
                     kpis = {
@@ -1124,8 +1142,8 @@ class SupersetEngine:
 
         # ── 2. Funnel Chart (Conversion / Step Flow) ───────────────────────
         elif chart_type in ("echarts_funnel", "funnel"):
-            funnel_data = [{"name": str(r[dimension]), "value": r.get("value", 0)} for r in records]
-            vals = [float(r.get("value", 0)) for r in records if r.get("value") is not None]
+            funnel_data = [{"name": str(r[dimension]), "value": r.get("value") if r.get("value") is not None else 0} for r in records]
+            vals = [float(r["value"]) for r in records if r.get("value") is not None]
             min_v = min(vals) if vals and min(vals) < 0 else 0.0
             max_v = max(vals) if vals and max(vals) > 0 else 100.0
             if max_v <= min_v:
@@ -1178,10 +1196,10 @@ class SupersetEngine:
 
         # ── 3. Radar Chart (Spider Web Multi-Category) ────────────────────
         elif chart_type in ("echarts_radar", "radar"):
-            raw_max = max((float(x.get("value", 0)) for x in records), default=100.0)
+            raw_max = max((float(x["value"]) for x in records if x.get("value") is not None), default=100.0)
             radar_max = max(raw_max * 1.15, 10.0)
             indicators = [{"name": str(r[dimension]), "max": radar_max} for r in records[:8]]
-            radar_vals = [float(r.get("value", 0)) for r in records[:8]]
+            radar_vals = [float(r["value"]) if r.get("value") is not None else 0.0 for r in records[:8]]
             return {
                 "backgroundColor": "transparent",
                 "color": palette,

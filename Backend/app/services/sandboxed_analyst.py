@@ -5,9 +5,8 @@ AST-Sandboxed Python Analyst Agent inspired by PandasAI.
 Enforces strict AST parsing, restricted execution namespaces,
 and headless Matplotlib chart generation against Polars DataFrames.
 
-Security: Blocks sandbox escapes via in-scope library methods (pl.read_*,
-np.load, plt.savefig), enforces output size caps, and applies thread-based
-execution timeouts to prevent DoS.
+For trusted local development only. AST checks and output limits run inside
+the application process. The caller timeout cannot terminate a running thread.
 """
 from __future__ import annotations
 
@@ -24,6 +23,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+
+_MATPLOTLIB_LOCK = threading.Lock()
 import numpy as np
 import polars as pl
 
@@ -112,6 +113,8 @@ class SandboxedAnalystAgent:
         "savetxt", "loadtxt", "genfromtxt",
         # Matplotlib file I/O (plt.savefig is handled by us post-execution)
         "savefig",
+        # Formatting reflection escape vectors
+        "format", "format_map", "__format__",
         # Generic escape vectors
         "system", "popen", "spawn", "call", "run",
     }
@@ -170,12 +173,12 @@ class SandboxedAnalystAgent:
         except SyntaxError as se:
             raise SandboxedSecurityViolation(f"Syntax error in code: {se}")
 
-        # Check loop nesting depth
+        # Check loop and comprehension nesting depth
         def _check_nesting(curr_node, loop_depth=0):
             if loop_depth > 3:
                 raise SandboxedSecurityViolation("Excessive loop nesting detected (maximum permitted depth is 3).")
             for child in ast.iter_child_nodes(curr_node):
-                if isinstance(child, (ast.For, ast.While)):
+                if isinstance(child, (ast.For, ast.While, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                     _check_nesting(child, loop_depth + 1)
                 else:
                     _check_nesting(child, loop_depth)
@@ -262,10 +265,13 @@ class SandboxedAnalystAgent:
         df: Optional[pl.DataFrame] = None,
     ) -> ExecutionResult:
         """
-        Executes Python code safely against Polars DataFrame.
+        Executes locally trusted development code against a Polars DataFrame.
         Captures print outputs, return results, and generated Matplotlib charts.
         Enforces execution timeout and output size limits.
         """
+        from app.core.config import settings
+        if not settings.is_local_execution_environment:
+            return ExecutionResult(success=False, output="", error="In-process Python execution is disabled in hosted environments.")
         active_df = df if df is not None else self.df
         if active_df is None:
             return ExecutionResult(
@@ -292,104 +298,105 @@ class SandboxedAnalystAgent:
                 execution_time_ms=0.0,
             )
 
-        plt.close("all")
-        stdout_buf = io.StringIO()
-        chart_base64: Optional[str] = None
+        with _MATPLOTLIB_LOCK:
+            plt.close("all")
+            stdout_buf = io.StringIO()
+            chart_base64: Optional[str] = None
 
-        exec_scope: Dict[str, Any] = {
-            "df": active_df,
-            "pl": pl,
-            "np": np,
-            "plt": plt,
-            "result": None,
-        }
+            exec_scope: Dict[str, Any] = {
+                "df": active_df,
+                "pl": pl,
+                "np": np,
+                "plt": plt,
+                "result": None,
+            }
 
-        # §1: Thread-based execution timeout
-        exec_error: List[Optional[Exception]] = [None]
-        exec_done = threading.Event()
+            # §1: Thread-based execution timeout
+            exec_error: List[Optional[Exception]] = [None]
+            exec_done = threading.Event()
 
-        def _run_code() -> None:
-            try:
-                with contextlib.redirect_stdout(stdout_buf):
-                    exec(code_str, {"__builtins__": self.SAFE_BUILTINS}, exec_scope)
-            except (Exception, SystemExit) as e:
-                exec_error[0] = e
-            finally:
-                exec_done.set()
-
-        thread = threading.Thread(target=_run_code, daemon=True)
-        thread.start()
-        finished = exec_done.wait(timeout=self.timeout_seconds)
-
-        if not finished:
-            # Terminate spinning thread asynchronously to prevent CPU starvation
-            if thread.ident:
+            def _run_code() -> None:
                 try:
-                    import ctypes
-                    tid = ctypes.c_ulong(thread.ident)
-                    res = ctypes.pythonapi.PyThreadState_SetAsyncExc(tid, ctypes.py_object(SystemExit))
-                    if res > 1:
-                        ctypes.pythonapi.PyThreadState_SetAsyncExc(tid, None)
-                except Exception:
-                    pass
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-            plt.close("all")
-            return ExecutionResult(
-                success=False,
-                output="",
-                chart_base64=None,
-                execution_time_ms=round(elapsed_ms, 2),
-                error=f"Execution timed out after {self.timeout_seconds}s.",
-            )
+                    with contextlib.redirect_stdout(stdout_buf):
+                        exec(code_str, {"__builtins__": self.SAFE_BUILTINS}, exec_scope)
+                except (Exception, SystemExit) as e:
+                    exec_error[0] = e
+                finally:
+                    exec_done.set()
 
-        try:
-            if exec_error[0] is not None:
-                raise exec_error[0]
+            thread = threading.Thread(target=_run_code, daemon=True)
+            thread.start()
+            finished = exec_done.wait(timeout=self.timeout_seconds)
 
-            # Check if Matplotlib created any plots
-            fig = plt.gcf()
-            if fig and fig.axes:
-                img_buf = io.BytesIO()
-                fig.savefig(img_buf, format="png", bbox_inches="tight", dpi=130)
-                img_buf.seek(0)
-                chart_base64 = base64.b64encode(img_buf.read()).decode("utf-8")
+            if not finished:
+                # Terminate spinning thread asynchronously to prevent CPU starvation
+                if thread.ident:
+                    try:
+                        import ctypes
+                        tid = ctypes.c_ulong(thread.ident)
+                        res = ctypes.pythonapi.PyThreadState_SetAsyncExc(tid, ctypes.py_object(SystemExit))
+                        if res > 1:
+                            ctypes.pythonapi.PyThreadState_SetAsyncExc(tid, None)
+                    except Exception:
+                        pass
+                elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+                plt.close("all")
+                return ExecutionResult(
+                    success=False,
+                    output="",
+                    chart_base64=None,
+                    execution_time_ms=round(elapsed_ms, 2),
+                    error=f"Execution timed out after {self.timeout_seconds}s.",
+                )
 
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+            try:
+                if exec_error[0] is not None:
+                    raise exec_error[0]
 
-            # §8: Cap stdout output size to prevent memory exhaustion
-            raw_output = stdout_buf.getvalue()
-            if len(raw_output) > MAX_STDOUT_BYTES:
-                output_str = raw_output[:MAX_STDOUT_BYTES].strip() + "\n... [output truncated at 1MB]"
-            else:
-                output_str = raw_output.strip()
+                # Check if Matplotlib created any plots
+                fig = plt.gcf()
+                if fig and fig.axes:
+                    img_buf = io.BytesIO()
+                    fig.savefig(img_buf, format="png", bbox_inches="tight", dpi=130)
+                    img_buf.seek(0)
+                    chart_base64 = base64.b64encode(img_buf.read()).decode("utf-8")
 
-            raw_result = exec_scope.get("result")
-            formatted_result = self._serialize_result(raw_result)
+                elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
-            if not output_str and raw_result is not None:
-                output_str = str(raw_result)
-                # Cap the stringified result too
-                if len(output_str) > MAX_STDOUT_BYTES:
-                    output_str = output_str[:MAX_STDOUT_BYTES] + "\n... [output truncated at 1MB]"
+                # §8: Cap stdout output size to prevent memory exhaustion
+                raw_output = stdout_buf.getvalue()
+                if len(raw_output) > MAX_STDOUT_BYTES:
+                    output_str = raw_output[:MAX_STDOUT_BYTES].strip() + "\n... [output truncated at 1MB]"
+                else:
+                    output_str = raw_output.strip()
 
-            return ExecutionResult(
-                success=True,
-                output=output_str,
-                chart_base64=chart_base64,
-                execution_time_ms=round(elapsed_ms, 2),
-                result=formatted_result,
-            )
-        except Exception as exc:
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-            return ExecutionResult(
-                success=False,
-                output=stdout_buf.getvalue()[:MAX_STDOUT_BYTES].strip(),
-                chart_base64=None,
-                execution_time_ms=round(elapsed_ms, 2),
-                error=str(exc),
-            )
-        finally:
-            plt.close("all")
+                raw_result = exec_scope.get("result")
+                formatted_result = self._serialize_result(raw_result)
+
+                if not output_str and raw_result is not None:
+                    output_str = str(raw_result)
+                    # Cap the stringified result too
+                    if len(output_str) > MAX_STDOUT_BYTES:
+                        output_str = output_str[:MAX_STDOUT_BYTES] + "\n... [output truncated at 1MB]"
+
+                return ExecutionResult(
+                    success=True,
+                    output=output_str,
+                    chart_base64=chart_base64,
+                    execution_time_ms=round(elapsed_ms, 2),
+                    result=formatted_result,
+                )
+            except Exception as exc:
+                elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+                return ExecutionResult(
+                    success=False,
+                    output=stdout_buf.getvalue()[:MAX_STDOUT_BYTES].strip(),
+                    chart_base64=None,
+                    execution_time_ms=round(elapsed_ms, 2),
+                    error=str(exc),
+                )
+            finally:
+                plt.close("all")
 
     def execute_sandboxed_code(self, code_str: str) -> Dict[str, Any]:
         """

@@ -21,6 +21,10 @@ from app.services.snowflake.schema import compile_target_arrow_schema
 logger = logging.getLogger(__name__)
 
 
+class SnowflakeConnectorUnavailable(RuntimeError):
+    """The server cannot load the connector required for a live connection."""
+
+
 class SnowflakeIngestDriver(abc.ABC):
     """Abstract interface exposing the Snowflake ingestion lifecycle."""
 
@@ -28,6 +32,13 @@ class SnowflakeIngestDriver(abc.ABC):
     def test_connection(self, config: Dict[str, Any]) -> bool:
         """Verifies authentication and warehouse availability."""
         ...
+
+    def connection_context(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        self.test_connection(config)
+        return {key: config.get(key) for key in ("warehouse", "role", "database", "schema")}
+
+    def describe_query(self, config: Dict[str, Any], query: str) -> List[str]:
+        return self.preview_query(config, query, limit=0)[1]
 
     @abc.abstractmethod
     def discover_databases(self, config: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -90,7 +101,12 @@ class RealSnowflakeDriver(SnowflakeIngestDriver):
     """Production driver utilizing snowflake-connector-python with single-threaded prefetch."""
 
     def _create_connection(self, config: Dict[str, Any], auto_connect: bool = True):
-        import snowflake.connector
+        try:
+            import snowflake.connector
+        except ImportError as exc:
+            raise SnowflakeConnectorUnavailable(
+                "The Snowflake connector is unavailable on this server."
+            ) from exc
 
         conn_params = {
             "account": config["account"],
@@ -123,14 +139,17 @@ class RealSnowflakeDriver(SnowflakeIngestDriver):
         return snowflake.connector.connect(**conn_params)
 
     def test_connection(self, config: Dict[str, Any]) -> bool:
-        try:
-            with self._create_connection(config) as conn:
-                cur = conn.cursor()
-                cur.execute("SELECT CURRENT_VERSION(), CURRENT_WAREHOUSE()")
-                return True
-        except Exception as e:
-            logger.error("Snowflake connection test failed: %s", e)
-            raise
+        self.connection_context(config)
+        return True
+
+    def connection_context(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        with self._create_connection(config) as conn, conn.cursor() as cursor:
+            cursor.execute("SELECT CURRENT_WAREHOUSE(), CURRENT_ROLE(), CURRENT_DATABASE(), CURRENT_SCHEMA()")
+            return dict(zip(("warehouse", "role", "database", "schema"), cursor.fetchone()))
+
+    def describe_query(self, config: Dict[str, Any], query: str) -> List[str]:
+        with self._create_connection(config) as conn, conn.cursor() as cursor:
+            return [column.name for column in cursor.describe(query)]
 
     def discover_databases(self, config: Dict[str, Any]) -> List[Dict[str, Any]]:
         with self._create_connection(config) as conn:
@@ -160,12 +179,11 @@ class RealSnowflakeDriver(SnowflakeIngestDriver):
 
         with self._create_connection(config) as conn:
             cur = conn.cursor()
+            safe_from_last = re.sub(r"[^a-zA-Z0-9_$ \-]", "", from_last).strip() if from_last else ""
             # 1. Fetch tables
             tbl_sql = f"SHOW TABLES IN SCHEMA {schema_ident} LIMIT {limit}"
-            if from_last:
-                safe_from_last = re.sub(r"[^a-zA-Z0-9_$ \-]", "", from_last).strip()
-                if safe_from_last:
-                    tbl_sql += f" FROM '{safe_from_last}'"
+            if safe_from_last:
+                tbl_sql += f" FROM '{safe_from_last}'"
             cur.execute(tbl_sql)
             for r in cur.fetchall():
                 # SHOW TABLES returns: (created_on, name, database_name, schema_name, kind, comment, cluster_by, rows, bytes, owner, ...)
@@ -176,18 +194,22 @@ class RealSnowflakeDriver(SnowflakeIngestDriver):
                     "bytes": r[8],
                 })
 
-            # 2. Fetch views
-            view_sql = f"SHOW VIEWS IN SCHEMA {schema_ident} LIMIT {limit}"
-            cur.execute(view_sql)
-            for r in cur.fetchall():
-                objects.append({
-                    "name": r[1],
-                    "type": "VIEW",
-                    "rows": None,
-                    "bytes": None,
-                })
+            # 2. Fetch views up to remaining combined limit
+            remaining = int(limit) - len(objects)
+            if remaining > 0:
+                view_sql = f"SHOW VIEWS IN SCHEMA {schema_ident} LIMIT {remaining}"
+                if safe_from_last:
+                    view_sql += f" FROM '{safe_from_last}'"
+                cur.execute(view_sql)
+                for r in cur.fetchall():
+                    objects.append({
+                        "name": r[1],
+                        "type": "VIEW",
+                        "rows": None,
+                        "bytes": None,
+                    })
 
-        return objects
+        return objects[:limit]
 
     def preview_query(
         self,
@@ -214,15 +236,19 @@ class RealSnowflakeDriver(SnowflakeIngestDriver):
 
     def is_query_running(self, config: Dict[str, Any], query_id: str) -> bool:
         with self._create_connection(config) as conn:
-            status = conn.get_query_status(query_id)
+            status = conn.get_query_status_throw_if_error(query_id)
             return conn.is_still_running(status)
 
     def abort_query(self, config: Dict[str, Any], query_id: str) -> bool:
         try:
-            with self._create_connection(config) as conn:
-                cur = conn.cursor()
-                cur.abort_query(query_id)
-                return True
+            with self._create_connection(config) as conn, conn.cursor() as cursor:
+                cursor.execute("SELECT SYSTEM$CANCEL_QUERY(%s)", (query_id,))
+                for _ in range(5):
+                    status = conn.get_query_status(query_id)
+                    if not conn.is_still_running(status) and status.name != "ABORTING":
+                        return status.name != "NO_DATA"
+                    time.sleep(0.4)
+                return False
         except Exception as e:
             logger.warning("Failed to abort Snowflake query %s: %s", query_id, e)
             return False
@@ -232,27 +258,20 @@ class RealSnowflakeDriver(SnowflakeIngestDriver):
         config: Dict[str, Any],
         query_id: str,
     ) -> Tuple[Iterator[pa.RecordBatch], Sequence[Any]]:
-        conn = self._create_connection(config)
-        cur = conn.cursor()
-        cur.get_results_from_sfqid(query_id)
-        desc = cur.description
-        batches = cur.fetch_arrow_batches()
-
         def _cleanup_generator():
-            try:
-                for b in batches:
-                    yield b
-            finally:
-                try:
-                    cur.close()
-                except Exception:
-                    pass
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+            with self._create_connection(config) as conn, conn.cursor() as cursor:
+                cursor.get_results_from_sfqid(query_id)
+                tables = cursor.fetch_arrow_batches()
+                yield cursor.description
+                for table in tables:
+                    yield from table.to_batches(max_chunksize=8192)
 
-        return _cleanup_generator(), desc
+        result = _cleanup_generator()
+        description = next(result)
+        if description is None:
+            result.close()
+            raise RuntimeError("Snowflake returned no result metadata.")
+        return result, description
 
 
 class MockSnowflakeDriver(SnowflakeIngestDriver):
@@ -382,19 +401,11 @@ class MockSnowflakeDriver(SnowflakeIngestDriver):
         return _generator(), desc
 
 
-_global_driver: Optional[SnowflakeIngestDriver] = None
+_real_driver = RealSnowflakeDriver()
 
 
 def get_snowflake_driver(use_mock: bool = False) -> SnowflakeIngestDriver:
-    """Returns the singleton driver instance (real or mock)."""
-    global _global_driver
+    """Use the demo driver only when the caller explicitly requests it."""
     if use_mock:
         return MockSnowflakeDriver()
-    if _global_driver is None:
-        try:
-            import snowflake.connector
-            _global_driver = RealSnowflakeDriver()
-        except ImportError:
-            logger.info("Snowflake connector not available in current environment; using MockSnowflakeDriver.")
-            _global_driver = MockSnowflakeDriver()
-    return _global_driver
+    return _real_driver

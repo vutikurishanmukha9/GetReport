@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import logging
+import math
 import re
 import time
 import uuid
@@ -284,12 +285,14 @@ def _detect_missing_value_issues(df: pl.DataFrame) -> list[Issue]:
         # ── Fix suggestion based on dtype, cardinality & mechanism ──
         dtype = df[col].dtype
         col_l = col.lower()
-        if any(p in col_l for p in ("column_44", "api_key", "credit_card", "token")) or (null_pct >= 50.0 and mechanism != "MNAR"):
-            fix_code = f"df = df.drop({repr(col)})"
-            suggested_fix = "Drop column (exceeds 50% missingness threshold or sensitive secret)"
-        elif any(p in col_l for p in ("ssn", "credit_card", "pan", "api_key")):
+        if any(p in col_l for p in ("api_key", "credit_card", "ssn", "pan", "secret", "password", "token")) and any(
+            p in col_l for p in ("ssn", "credit_card", "pan", "api_key")
+        ):
             fix_code = f"# Retain nulls for sensitive identifier field '{col}'"
             suggested_fix = "Preserve nulls (sensitive identity field - do not impute)"
+        elif null_pct >= 50.0 and mechanism != "MNAR":
+            fix_code = f"df = df.drop({repr(col)})"
+            suggested_fix = "Drop column (exceeds 50% missingness threshold)"
         elif "zip" in col_l or "postal" in col_l:
             fix_code = f"df = df.with_columns(pl.col({repr(col)}).fill_null(pl.lit('Unknown')))"
             suggested_fix = "Preserve alphanumeric postcodes or fill with 'Unknown'"
@@ -554,7 +557,11 @@ def _detect_blank_row_issues(df: pl.DataFrame) -> list[Issue]:
                 if all_blank
                 else f"Automatically remove {blank_count:,} blank row(s) during data cleaning"
             ),
-            fix_code="# Cannot proceed: 0 data rows remaining" if all_blank else "df = df.filter(~all_blank_mask)",
+            fix_code=(
+                "# Cannot proceed: 0 data rows remaining"
+                if all_blank
+                else "df = df.filter(pl.any_horizontal(pl.all().is_not_null() & (pl.all().cast(pl.Utf8, strict=False).str.strip_chars() != '')))"
+            ),
         ))
 
     return issues
@@ -929,7 +936,7 @@ def _detect_type_mismatch_issues(
 
             if not code:
                 if suggested == "datetime":
-                    code = f"df = df.with_columns(pl.col({repr(col)}).str.to_datetime())"
+                    code = f"df = df.with_columns(pl.col({repr(col)}).str.to_datetime(strict=False))"
                 elif suggested == "integer":
                     code = f"df = df.with_columns(pl.col({repr(col)}).cast(pl.Int64))"
                 elif suggested == "float":
@@ -1748,8 +1755,12 @@ _FORBIDDEN_REMEDIATION_ATTRS = frozenset({
     "sys", "modules", "os", "subprocess", "builtins", "eval", "exec", "open", "compile",
     "__import__", "globals", "locals", "pipe", "map_elements", "read_csv", "write_csv",
     "read_excel", "write_excel", "read_parquet", "write_parquet", "scan_parquet", "scan_csv",
+    "read_json", "read_ndjson", "scan_ndjson", "scan_ipc", "read_delta", "scan_delta",
+    "write_json", "write_ndjson", "write_database", "write_delta",
+    "sink_csv", "sink_parquet", "sink_ndjson", "sink_ipc", "from_csv", "from_pandas", "from_arrow",
     "read_database", "read_database_uri", "read_ipc", "write_ipc", "read_avro", "write_avro",
     "ctypes", "ctypeslib", "shutil", "io", "pathlib", "posix", "socket", "urllib", "requests",
+    "format", "format_map", "__format__",
 })
 
 _ALLOWED_REMEDIATION_NAMES = set(_SAFE_REMEDIATION_BUILTINS.keys()) | {"df", "pl", "datetime"}
@@ -1765,6 +1776,32 @@ _FORBIDDEN_REMEDIATION_AST_NODES = (
 )
 
 
+def validate_remediation_code(fix_code: str) -> ast.AST:
+    """Validate an issue remediation snippet strictly using AST whitelist rules."""
+    if not fix_code or not isinstance(fix_code, str) or not fix_code.strip():
+        raise ValueError("fix_code cannot be empty.")
+    if fix_code.strip().startswith("#"):
+        return ast.parse("pass", mode="exec")
+    tree = ast.parse(fix_code, mode="exec")
+    for node in ast.walk(tree):
+        if isinstance(node, _FORBIDDEN_REMEDIATION_AST_NODES):
+            raise ValueError(f"Construct '{type(node).__name__}' is prohibited in remediation code.")
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith("__") or node.attr in _FORBIDDEN_REMEDIATION_ATTRS:
+                raise ValueError(f"Accessing attribute '{node.attr}' is prohibited in remediation code.")
+        elif isinstance(node, ast.Name):
+            if node.id not in _ALLOWED_REMEDIATION_NAMES:
+                raise ValueError(f"Identifier '{node.id}' is prohibited in remediation code.")
+        elif isinstance(node, ast.Subscript):
+            if (
+                isinstance(node.slice, ast.Constant)
+                and isinstance(node.slice.value, str)
+                and node.slice.value.startswith("__")
+            ):
+                raise ValueError("Accessing private dictionary key is prohibited in remediation code.")
+    return tree
+
+
 def _validate_and_exec_issue_fix(df: pl.DataFrame, issue: Issue) -> tuple[pl.DataFrame, bool, str | None]:
     """Validate an issue's fix_code AST safely and execute it against df."""
     if not issue.fix_code or issue.fix_code.startswith("#"):
@@ -1777,24 +1814,7 @@ def _validate_and_exec_issue_fix(df: pl.DataFrame, issue: Issue) -> tuple[pl.Dat
     }
     loc_env: dict[str, Any] = {"df": df, "pl": pl}
     try:
-        tree = ast.parse(issue.fix_code, mode="exec")
-        for node in ast.walk(tree):
-            if isinstance(node, _FORBIDDEN_REMEDIATION_AST_NODES):
-                raise ValueError(f"Construct '{type(node).__name__}' is prohibited in remediation code.")
-            if isinstance(node, ast.Attribute):
-                if node.attr.startswith("__") or node.attr in _FORBIDDEN_REMEDIATION_ATTRS:
-                    raise ValueError(f"Accessing attribute '{node.attr}' is prohibited in remediation code.")
-            elif isinstance(node, ast.Name):
-                if node.id not in _ALLOWED_REMEDIATION_NAMES:
-                    raise ValueError(f"Identifier '{node.id}' is prohibited in remediation code.")
-            elif isinstance(node, ast.Subscript):
-                if (
-                    isinstance(node.slice, ast.Constant)
-                    and isinstance(node.slice.value, str)
-                    and node.slice.value.startswith("__")
-                ):
-                    raise ValueError("Accessing private dictionary key is prohibited in remediation code.")
-
+        validate_remediation_code(issue.fix_code)
         exec(issue.fix_code, safe_globals, loc_env)
         new_df = loc_env.get("df")
         if isinstance(new_df, pl.DataFrame):

@@ -78,6 +78,10 @@ def analyze_dataset(df: pl.DataFrame, top_categories: int = 10, config: Analysis
     column_classification = classify_numeric_columns(df, all_numeric_cols)
     analytical_cols = column_classification["analytical"]
     excluded_cols = column_classification["excluded"]
+    constant_cols = [
+        c for c in df.columns
+        if df[c].drop_nulls().n_unique() <= 1
+    ]
     
     logger.info(f"Column classification: {len(analytical_cols)} analytical, {len(excluded_cols)} excluded")
     if excluded_cols:
@@ -90,6 +94,7 @@ def analyze_dataset(df: pl.DataFrame, top_categories: int = 10, config: Analysis
         "categorical_columns": len(cat_cols),
         "analytical_numeric_columns": len(analytical_cols),
         "excluded_columns": excluded_cols,
+        "constant_columns": constant_cols,
         "exclusion_reasons": column_classification["exclusion_reasons"]
     }
     
@@ -102,7 +107,10 @@ def analyze_dataset(df: pl.DataFrame, top_categories: int = 10, config: Analysis
     phik_matrix = {}
     phik_strong = []
     if config.enable_correlation:
-        correlation, strong_pairs = compute_correlation(df, analytical_cols)
+        if "correlation_strong_threshold" in config.model_fields_set:
+            correlation, strong_pairs = compute_correlation(df, analytical_cols, config.correlation_strong_threshold)
+        else:
+            correlation, strong_pairs = compute_correlation(df, analytical_cols)
         try:
             phik_cols = analytical_cols + cat_cols[:6]
             phik_matrix, phik_strong = compute_phik_matrix(df, columns=phik_cols)
@@ -111,7 +119,8 @@ def analyze_dataset(df: pl.DataFrame, top_categories: int = 10, config: Analysis
     
     outliers = {}
     if config.enable_outliers:
-        outliers = detect_outliers(df, analytical_cols)
+        multiplier = config.outlier_iqr_multiplier if "outlier_iqr_multiplier" in config.model_fields_set else None
+        outliers = detect_outliers(df, analytical_cols, iqr_multiplier=multiplier)
     
     # Tier 1: Time Series Analysis (still use all numeric for now, since it looks for datetime cols)
     time_series_analysis = {}
@@ -124,7 +133,7 @@ def analyze_dataset(df: pl.DataFrame, top_categories: int = 10, config: Analysis
     # Categorical Distribution (Top 10 + Information Theoretic Diversity)
     cat_dist = {}
     import math
-    for c in cat_cols:
+    for c in (cat_cols if config.enable_categorical else []):
         valid_series = df[c].drop_nulls()
         total_valid = valid_series.len()
         full_counts = valid_series.value_counts(sort=True)
@@ -198,8 +207,14 @@ def analyze_dataset(df: pl.DataFrame, top_categories: int = 10, config: Analysis
     # ─── Tier 1 + Tier 2: Pipeline Steps ─────────────────────────────────────────
     # Each step enriches `result` in-place. Only data errors are caught;
     # code bugs (ImportError, AttributeError) propagate immediately.
-    from app.services.analysis_pipeline import run_pipeline
-    pipeline_outcome = run_pipeline(df, result)
+    from app.services.analysis_pipeline import DEFAULT_STEPS, run_pipeline
+    enabled = {"feature_engineering": config.enable_feature_engineering_recs, "smart_schema": config.enable_smart_schema}
+    steps = [step for step in DEFAULT_STEPS if enabled.get(step.name, True)]
+    pipeline_outcome = run_pipeline(df, result, steps)
+    outcomes = {step.name: "completed" if step.success else "failed" for step in pipeline_outcome.steps}
+    result["analysis_steps"] = [
+        {"name": step.name, "status": outcomes.get(step.name, "disabled")} for step in DEFAULT_STEPS
+    ]
     if pipeline_outcome.failed:
         logger.warning(
             "Pipeline: %d step(s) failed: %s",
@@ -215,15 +230,12 @@ def analyze_dataset(df: pl.DataFrame, top_categories: int = 10, config: Analysis
     except Exception as exc:
         logger.warning(f"Failed to refresh ranked insights with pipeline data: {exc}")
         
-    # Populate the root ml_readiness key from confidence_scores (or calculate if missing)
+    # Preserve the missing confidence result when its pipeline step failed.
     if "confidence_scores" in result and result["confidence_scores"] is not None:
         result["ml_readiness"] = result["confidence_scores"].get("ml_readiness", {})
     else:
-        from app.services.confidence_scoring import calculate_confidence_scores
-        from app.services.analysis.ml_readiness import calculate_ml_readiness
-        report = calculate_confidence_scores(df)
-        result["ml_readiness"] = calculate_ml_readiness(report, df)
-        
+        result["ml_readiness"] = {}
+    result["timing_ms"] = round((time.perf_counter() - start) * 1000, 2)
     return result
 
 

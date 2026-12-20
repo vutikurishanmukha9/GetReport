@@ -389,7 +389,7 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
   };
 
   return (
-    <Card className="w-full max-w-4xl mx-auto border border-border bg-card shadow-premium rounded-2xl overflow-hidden">
+    <Card className="w-full max-w-4xl mx-auto border border-border bg-card rounded-lg overflow-hidden">
       {/* Chat Title bar */}
       <CardHeader className="border-b border-border bg-muted/10 pb-4">
         <div className="flex items-center justify-between">
@@ -423,8 +423,8 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
 
       <CardContent className="p-0 flex flex-col">
         {savedGoldenQueries.length > 0 && (
-          <div className="px-4 py-2.5 border-b border-border/60 bg-amber-500/[0.04] flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mr-1">
+          <div className="px-4 py-2.5 border-b border-border/60 bg-warning/[0.04] flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-warning mr-1">
               Golden KPIs ({savedGoldenQueries.length}):
             </span>
             {savedGoldenQueries.slice(0, 5).map((gq) => (
@@ -466,13 +466,13 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
               <div
                 key={msg.id}
                 className={cn(
-                  "flex gap-2 sm:gap-3 max-w-[95%] sm:max-w-[85%] animate-in fade-in slide-in-from-bottom-2 duration-300",
+                  "flex gap-2 sm:gap-3 max-w-[95%] sm:max-w-[85%] duration-300",
                   isBot ? "mr-auto" : "ml-auto flex-row-reverse"
                 )}
               >
                 {/* Avatar Icon */}
                 <Avatar className={cn(
-                  "h-7 w-7 sm:h-8 sm:w-8 shrink-0 mt-0.5 border border-border/80 bg-secondary/80 text-foreground shadow-sm"
+                  "h-7 w-7 sm:h-8 sm:w-8 shrink-0 mt-0.5 border border-border/80 bg-secondary/80 text-foreground"
                 )}>
                   <AvatarFallback className="flex items-center justify-center bg-transparent">
                     {isBot ? <Terminal className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <User className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
@@ -482,18 +482,18 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
                 {/* Bubble container */}
                 <div className="space-y-2 max-w-full">
                   {isBot && msg.source === "golden_kpi" && (
-                    <div className="flex items-center gap-1.5 text-amber-300 bg-amber-500/15 border border-amber-500/30 rounded-lg px-2.5 py-1 text-[11px] font-mono font-semibold w-fit shadow-2xs">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" />
+                    <div className="flex items-center gap-1.5 text-warning bg-warning/15 border border-warning/40 rounded-lg px-2.5 py-1 text-[11px] font-mono font-semibold w-fit">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-warning" />
                       <span>Verified Golden KPI</span>
                     </div>
                   )}
 
                   <div
                     className={cn(
-                      "p-3.5 sm:p-4 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-premium",
+                      "p-3.5 sm:p-4 rounded-lg text-xs sm:text-sm leading-relaxed",
                       isBot
                         ? "bg-card border border-border/80 text-foreground rounded-tl-xs font-sans"
-                        : "bg-primary text-primary-foreground rounded-tr-xs font-sans shadow-md"
+                        : "bg-primary text-primary-foreground rounded-tr-xs font-sans"
                     )}
                   >
                     {msg.content ? (
@@ -515,11 +515,11 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
                     )}
 
                     {msg.chart_base64 && (
-                      <div className="mt-3 rounded-xl overflow-hidden border border-border/60 bg-muted/20 p-2 shadow-2xs">
+                      <div className="mt-3 rounded-xl overflow-hidden border border-border/60 bg-muted/20 p-2">
                         <img
                           src={`data:image/png;base64,${msg.chart_base64}`}
                           alt="Sandboxed Analysis Chart"
-                          className="w-full h-auto max-h-[360px] object-contain rounded-lg bg-white"
+                          className="w-full h-auto max-h-[360px] object-contain rounded-lg bg-card"
                         />
                         <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-muted-foreground px-1">
                           <span>Sandboxed Python Visualization</span>
@@ -548,9 +548,9 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
                               size="sm"
                               variant="outline"
                               onClick={() => onOpenInSqlStudio(extractedSql)}
-                              className="h-7 px-2.5 text-[11px] font-medium gap-1.5 rounded-full border-stone-300 dark:border-white/15 cursor-pointer"
+                              className="h-7 px-2.5 text-[11px] font-medium gap-1.5 rounded-full border-border cursor-pointer"
                             >
-                              <Terminal className="h-3 w-3 text-[#800000] dark:text-emerald-400" />
+                              <Terminal className="h-3 w-3 text-brand dark:text-success" />
                               <span>Run in SQL Studio</span>
                             </Button>
                           );
@@ -558,9 +558,9 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
                         return (
                           <a
                             href={`/analytics?taskId=${encodeURIComponent(taskId)}&studio=sql&sql=${encodeURIComponent(extractedSql)}`}
-                            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-medium rounded-full border border-stone-300 dark:border-white/15 hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors"
+                            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-medium rounded-full border border-border hover:bg-accent transition-colors"
                           >
-                            <Terminal className="h-3 w-3 text-[#800000] dark:text-emerald-400" />
+                            <Terminal className="h-3 w-3 text-brand dark:text-success" />
                             <span>Open in SQL Studio</span>
                           </a>
                         );
@@ -609,7 +609,7 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
 
                   {/* Interactive Suggested Follow-Up Prompt Chips (Assistant only, shown only when not streaming) */}
                   {isBot && !isStreamingThis && msg.suggested_followups && msg.suggested_followups.length > 0 && (
-                    <div className="pt-1.5 space-y-1.5 animate-in fade-in slide-in-from-top-1 duration-200">
+                    <div className="pt-1.5 space-y-1.5 slide-in-from-top-1 duration-200">
                       <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                         <MessageSquare className="h-3 w-3 text-primary" />
                         <span>Suggested Follow-Ups</span>
@@ -620,7 +620,7 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
                             key={qIdx}
                             onClick={() => handleSendQuery(qText)}
                             disabled={isLoading}
-                            className="text-left text-xs font-sans bg-secondary/80 hover:bg-secondary border border-border/80 hover:border-primary/40 text-foreground rounded-xl px-3.5 py-1.5 shadow-2xs disabled:opacity-50 cursor-pointer t-card-lift t-spring-press"
+                            className="text-left text-xs font-sans bg-secondary/80 hover:bg-secondary border border-border/80 hover:border-primary/40 text-foreground rounded-xl px-3.5 py-1.5 disabled:opacity-50 cursor-pointer t-card-lift"
                           >
                             {qText}
                           </button>
@@ -646,7 +646,7 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
 
         {/* Input Textbox bar */}
         <div className="p-2.5 sm:p-4 border-t border-border/60 bg-muted/10">
-          <div className="flex items-center gap-2 bg-card border border-border/80 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/20 rounded-2xl p-1.5 transition-all duration-200 shadow-2xs">
+          <div className="flex items-center gap-2 bg-card border border-border/80 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/20 rounded-lg p-1.5 transition-all duration-200">
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -661,7 +661,7 @@ export const ChatInterface = ({ taskId, onOpenInSqlStudio }: ChatInterfaceProps)
               disabled={isLoading || !input.trim()} 
               size="icon"
               aria-label="Send message"
-              className="h-9 w-9 rounded-xl shadow-premium bg-primary text-primary-foreground hover:bg-primary/90 shrink-0 transition-all duration-150 active:scale-90 cursor-pointer disabled:opacity-40"
+              className="h-9 w-9 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shrink-0 transition-all duration-150 active:scale-90 cursor-pointer disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
               <span className="sr-only">Send message</span>
@@ -704,7 +704,7 @@ const SourcesExpander = ({
     <div className="text-xs space-y-1">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground font-mono text-[10px] tracking-tight transition-colors duration-150 uppercase t-spring-press"
+        className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground font-mono text-[10px] tracking-tight transition-colors duration-150 uppercase"
       >
         {expanded ? <ChevronUp className="h-3 w-3 text-primary" /> : <ChevronDown className="h-3 w-3 text-primary" />}
         <BookOpen className="h-3 w-3" />
@@ -712,7 +712,7 @@ const SourcesExpander = ({
       </button>
 
       {expanded && (
-        <div className="mt-2 space-y-2 pl-3 border-l border-border animate-in slide-in-from-top-1 duration-200">
+        <div className="mt-2 space-y-2 pl-3 border-l border-border slide-in-from-top-1 duration-200">
           {sources.map((src, pos) => {
             const isHighlighted = highlightedIdx === pos;
             const isCopied = copiedIdx === pos;
@@ -741,7 +741,7 @@ const SourcesExpander = ({
                     className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-background/80 transition-opacity text-muted-foreground hover:text-foreground cursor-pointer"
                     title="Copy citation"
                   >
-                    {isCopied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                    {isCopied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
                   </button>
                 </div>
                 <button

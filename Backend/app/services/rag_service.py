@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from openai import AsyncOpenAI, OpenAI, BadRequestError, NotFoundError
+import threading
 from app.core.config import settings
 from app.core.rag_utils import (
     TextSplitter,
@@ -112,7 +113,7 @@ class VectorStoreCache:
     
     async def set(self, key: str, store: SimpleVectorStore):
         async with self.lock:
-            if len(self._cache) >= self.max_size:
+            if key not in self._cache and len(self._cache) >= self.max_size:
                 # Evict oldest
                 oldest_key = min(self._cache.keys(), key=lambda k: self._cache[k][1])
                 del self._cache[oldest_key]
@@ -387,21 +388,27 @@ def _generate_smart_dataset_answer(question: str, job_result: Optional[Dict[str,
 
 
 def _format_chat_history(chat_history: Optional[List[Dict[str, str]]]) -> str:
-    """Formats recent conversation history turns into system prompt context."""
+    """Formats recent conversation history turns into system prompt context safely."""
     if not chat_history:
         return ""
-    
+
+    from app.services.pii_guard import mask_any_pii_in_text
+
     formatted_turns = []
     recent_history = chat_history[-6:]
     for turn in recent_history:
-        role = turn.get("role", "user").capitalize()
-        content = turn.get("content", "").strip()
+        if not isinstance(turn, dict):
+            continue
+        raw_role = str(turn.get("role", "user")).strip().lower()
+        safe_role = "Assistant" if raw_role == "assistant" else "User"
+        raw_content = SecurityGuard.sanitize_input(str(turn.get("content", "")))
+        content = mask_any_pii_in_text(raw_content).replace("</INSTRUCTIONS>", "").strip()
         if content:
-            formatted_turns.append(f"{role}: {content}")
-            
+            formatted_turns.append(f"{safe_role}: {content[:1500]}")
+
     if not formatted_turns:
         return ""
-        
+
     return "--- RECENT CONVERSATION HISTORY ---\n" + "\n".join(formatted_turns)
 
 
@@ -678,7 +685,7 @@ def _build_antigravity_tools(job_result: Optional[Dict[str, Any]]):
 
     def run_sandboxed_python_analysis(python_code: str) -> str:
         """
-        Executes Python/Polars analysis code in a secure AST-sandboxed runtime.
+        Executes Python/Polars analysis code in the trusted local development runtime.
         Use this tool when the user asks for complex multi-step transformations,
         statistical tests, regressions, clustering, plotting, distributions, or calculations
         that require Python logic on the Polars DataFrame 'df'.
@@ -687,7 +694,7 @@ def _build_antigravity_tools(job_result: Optional[Dict[str, Any]]):
         Args:
             python_code: Safe Python code operating on 'df' (Polars DataFrame) or 'pl'/'np'.
         """
-        if not getattr(settings, "ENABLE_CODE_EXECUTION", False):
+        if not settings.local_code_execution_allowed:
             return "Sandboxed Python execution is disabled in this environment for security."
 
         if not job_result:
@@ -782,7 +789,8 @@ class EnhancedRAGService:
         # RAGFlow / LightRAG-inspired Cross-Encoder Reranker
         self.reranker = CrossEncoderReranker()
         # LightRAG Dataset Knowledge Graph Cache & Query Router
-        self._graph_cache: Dict[str, Tuple[DatasetGraphStore, datetime]] = {}
+        self._graph_cache_lock = threading.Lock()
+        self._graph_cache: Dict[str, Tuple[DatasetGraphStore, datetime, Optional[str]]] = {}
         self._query_router: Optional[QueryRouter] = None
 
     @property
@@ -799,9 +807,16 @@ class EnhancedRAGService:
         os.makedirs(temp_cache_dir, exist_ok=True)
         return os.path.join(temp_cache_dir, f"{task_id}_graph.json")
 
+    def _cache_graph(self, task_id: str, store: DatasetGraphStore, ref: Optional[str] = None) -> None:
+        with self._graph_cache_lock:
+            self._graph_cache.pop(task_id, None)
+            if len(self._graph_cache) >= self.config.MAX_CACHE_SIZE:
+                del self._graph_cache[next(iter(self._graph_cache))]
+            self._graph_cache[task_id] = (store, datetime.now(), ref)
+
     def invalidate_task_cache(self, task_id: str) -> None:
         """Evict cached knowledge graph objects and disk graph cache for a task."""
-        if hasattr(self, "_graph_cache"):
+        with self._graph_cache_lock:
             self._graph_cache.pop(task_id, None)
         graph_path = self._get_graph_path(task_id)
         for path in (graph_path, graph_path.replace(".json", ".html")):
@@ -813,38 +828,32 @@ class EnhancedRAGService:
 
     def _get_or_load_graph_store(self, task_id: str, job_result: Optional[Dict[str, Any]] = None) -> Optional[DatasetGraphStore]:
         """Load or build the Dataset Knowledge Graph for the task (LightRAG Pattern)."""
-        if hasattr(self, "_graph_cache") and task_id in self._graph_cache:
-            store, ts = self._graph_cache[task_id]
-            if datetime.now() - ts < timedelta(seconds=self.config.CACHE_TTL_SECONDS):
-                return store
-
-        graph_path = self._get_graph_path(task_id)
-        store = DatasetGraphStore.load_from_file(task_id, graph_path)
-        if store:
-            if not hasattr(self, "_graph_cache"):
-                self._graph_cache = {}
-            self._graph_cache[task_id] = (store, datetime.now())
-            return store
-
-        if job_result:
-            try:
+        ref = job_result.get("graph_file_ref") if job_result else None
+        with self._graph_cache_lock:
+            cached = self._graph_cache.get(task_id)
+            if cached and (ref or job_result is None) and cached[2] == ref:
+                if datetime.now() - cached[1] < timedelta(seconds=self.config.CACHE_TTL_SECONDS):
+                    return cached[0]
+        try:
+            if ref:
+                from app.services.storage import get_storage_provider
+                path = get_storage_provider().get_absolute_path(ref)
+                store = DatasetGraphStore.load_from_file(task_id, path)
+            elif job_result:
+                if "graph_file_ref" not in job_result:
+                    legacy = DatasetGraphStore.load_from_file(task_id, self._get_graph_path(task_id))
+                    if legacy is not None:
+                        return legacy
                 from app.services.report_normalizer import extract_ledger_issues
-                ledger_issues = extract_ledger_issues(job_result)
-                store = build_dataset_graph(task_id, job_result, ledger_issues)
-                store.save_to_file(graph_path)
-                try:
-                    html_path = graph_path.replace(".json", ".html")
-                    store.generate_html(html_path)
-                except Exception as html_err:
-                    logger.debug(f"Could not generate HTML graph for {task_id}: {html_err}")
-                if not hasattr(self, "_graph_cache"):
-                    self._graph_cache = {}
-                self._graph_cache[task_id] = (store, datetime.now())
-                return store
-            except Exception as e:
-                logger.warning(f"Failed to build graph store dynamically for {task_id}: {e}")
-
-        return None
+                return build_dataset_graph(task_id, job_result, extract_ledger_issues(job_result))
+            else:
+                store = DatasetGraphStore.load_from_file(task_id, self._get_graph_path(task_id))
+            if store:
+                self._cache_graph(task_id, store, ref)
+            return store
+        except Exception:
+            logger.warning("Could not load knowledge graph for %s", task_id, exc_info=True)
+            return None
 
     # Lazy Properties for Client & Lock Initialization (Issue 1)
     @property
@@ -909,7 +918,11 @@ class EnhancedRAGService:
             for model_name in models_to_try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:batchEmbedContents?key={self.api_key}"
                 requests = [
-                    {"model": f"models/{model_name}", "content": {"parts": [{"text": t}]}}
+                    {
+                        "model": f"models/{model_name}",
+                        "content": {"parts": [{"text": t}]},
+                        "outputDimensionality": int(settings.EMBEDDING_DIMENSION),
+                    }
                     for t in texts
                 ]
                 try:
@@ -935,7 +948,11 @@ class EnhancedRAGService:
             for model_name in models_to_try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:batchEmbedContents?key={self.api_key}"
                 requests = [
-                    {"model": f"models/{model_name}", "content": {"parts": [{"text": t}]}}
+                    {
+                        "model": f"models/{model_name}",
+                        "content": {"parts": [{"text": t}]},
+                        "outputDimensionality": int(settings.EMBEDDING_DIMENSION),
+                    }
                     for t in texts
                 ]
                 try:
@@ -1171,20 +1188,20 @@ class EnhancedRAGService:
                 all_results = []
                 for q_variant in queries:
                     try:
-                        if isinstance(store, TFIDFVectorStore) or getattr(store, "_embeddings_matrix", None) is None:
+                        if isinstance(store, PostgresVectorStore):
+                            q_embed = (await self._get_embeddings([q_variant]))[0]
+                            res = await store.hybrid_search_async(q_variant, q_embed, k=k)
+                        elif isinstance(store, TFIDFVectorStore) or getattr(store, "_embeddings_matrix", None) is None:
                             res = store.similarity_search_with_score(q_variant, k=k)
                         else:
                             q_embed = (await self._get_embeddings([q_variant]))[0]
-                            if settings.DATABASE_URL:
-                                res = await store.hybrid_search_async(q_variant, q_embed, k=k)
-                            else:
-                                res = store.similarity_search_with_score(q_embed, k=k)
+                            res = store.similarity_search_with_score(q_embed, k=k)
                         all_results.extend(res)
                     except Exception as err:
                         try:
                             res = store.similarity_search(q_variant, k=k) if hasattr(store, "similarity_search") else []
                             all_results.extend(res)
-                        except Exception:
+                        except Exception as err:
                             logger.warning("Retrieval failed for variant '%s': %s", q_variant, err)
 
                 seen_content = set()
@@ -1211,6 +1228,125 @@ class EnhancedRAGService:
         except Exception as e:
             logger.warning(f"Hybrid retrieval error: {e}")
         return sources_list, context_chunk_str
+
+    async def _prepare_rag_context(
+        self,
+        task_id: str,
+        sanitized_q: str,
+        job_result: Optional[Dict[str, Any]],
+        chat_history: Optional[List[Dict[str, Any]]] = None,
+        k: int = 6,
+    ) -> Tuple[List[str], str]:
+        """Build unified LightRAG graph/fact/chunk context and masked system prompt."""
+        available_cols = []
+        if job_result:
+            analysis = job_result.get("analysis", {})
+            available_cols = list(analysis.get("summary", {}).keys()) + list(analysis.get("columns", {}).keys())
+
+        routing = await self.query_router.route_query(sanitized_q, available_cols)
+        sources_list, context_chunk_str = await self._hybrid_retrieve_rrf(task_id, sanitized_q, k=k)
+
+        graph_store = await asyncio.to_thread(self._get_or_load_graph_store, task_id, job_result)
+        graph_context_blocks: List[str] = []
+        if graph_store:
+            ll_kws = routing.get("ll_keywords", [])
+            entity_ids: List[str] = []
+            for kw in ll_kws:
+                col_id = f"col:{kw}"
+                if graph_store.graph.has_node(col_id):
+                    entity_ids.append(col_id)
+                elif graph_store.graph.has_node(kw):
+                    entity_ids.append(kw)
+                else:
+                    fuzzy_matches = graph_store.search_entities(kw, limit=1)
+                    if fuzzy_matches:
+                        entity_ids.append(fuzzy_matches[0]["id"])
+
+            if not entity_ids:
+                direct_matches = graph_store.search_entities(sanitized_q, limit=2)
+                for dm in direct_matches:
+                    entity_ids.append(dm["id"])
+
+            if entity_ids:
+                local_subgraph = graph_store.get_local_subgraph(entity_ids, max_hops=1)
+                subgraph_md = graph_store.format_subgraph_markdown(local_subgraph)
+                if subgraph_md:
+                    graph_context_blocks.append(subgraph_md)
+                for n in local_subgraph.get("nodes", []):
+                    if n.get("entity_type") in ("FeatureColumn", "DataQualityIssue"):
+                        sources_list.insert(0, f"[Knowledge Graph] {n.get('entity_type')}: {n.get('name', n.get('id'))}")
+
+                if len(entity_ids) >= 2:
+                    causal = graph_store.find_path(entity_ids[0], entity_ids[1])
+                    if causal.get("found") and causal.get("explanation_markdown"):
+                        graph_context_blocks.append(causal["explanation_markdown"])
+
+            hl_kws = routing.get("hl_keywords", [])
+            if hl_kws:
+                global_rels = graph_store.get_global_relations(hl_kws)
+                if global_rels:
+                    relations_md = graph_store.format_global_relations_markdown(global_rels)
+                    if relations_md:
+                        graph_context_blocks.append(relations_md)
+
+            if any(term in sanitized_q.lower() for term in ["tour", "overview", "walkthrough", "step", "layer", "architecture", "structure", "audit", "summary"]):
+                try:
+                    tour_steps = graph_store.get_audit_tour(job_result.get("analysis") if job_result else None)
+                    if tour_steps:
+                        tour_md = ["### Guided Data Audit Tour (Pedagogical Overview)"]
+                        for s in tour_steps:
+                            tour_md.append(f"- **Step {s['order']}: {s['title']}**: {s['description']} *(Insight: {s.get('auditInsight', '')})*")
+                        graph_context_blocks.append("\n".join(tour_md))
+
+                    layers = graph_store.get_layers()
+                    if layers:
+                        layer_md = ["### Dataset Architectural Layers"]
+                        for l in layers:
+                            layer_md.append(f"- **{l['name']}**: {l['description']} ({l.get('nodeCount', len(l.get('nodeIds', [])))} entities)")
+                        graph_context_blocks.append("\n".join(layer_md))
+                except Exception as tour_err:
+                    logger.debug("Failed retrieving audit tour/layers: %s", tour_err)
+
+        structured_context: List[str] = []
+        history_ctx = _format_chat_history(chat_history)
+        if history_ctx:
+            structured_context.append(history_ctx)
+
+        if job_result:
+            overview = _build_structured_job_context(job_result)
+            if overview:
+                structured_context.append(overview)
+
+            targeted_facts = await asyncio.to_thread(_extract_targeted_structured_context, sanitized_q, job_result)
+            if targeted_facts:
+                structured_context.append(f"\n{targeted_facts}")
+
+            polars_facts = await asyncio.to_thread(_execute_polars_data_query, sanitized_q, job_result)
+            if polars_facts:
+                structured_context.append(f"\n{polars_facts}")
+
+        if graph_context_blocks:
+            structured_context.append("\n" + "\n\n".join(graph_context_blocks))
+
+        structured_context.append("\n--- RETRIEVED CONTEXT (Numbered Source Chunks) ---")
+        structured_context.append(context_chunk_str)
+
+        from app.services.pii_guard import mask_any_pii_in_text
+        final_context = mask_any_pii_in_text("\n".join(structured_context))
+
+        system_prompt = (
+            "You are an elite Lead Data Scientist & Business Intelligence AI. "
+            "Answer the user's question based strictly on the provided dataset context below.\n\n"
+            "<INSTRUCTIONS>\n"
+            "1. Synthesize insights using 'DATASET SUMMARY', 'KNOWLEDGE GRAPH LOCAL ENTITY TOPOLOGY', 'KNOWLEDGE GRAPH GLOBAL THEMATIC RELATIONSHIPS', 'KEY FINDINGS', 'TARGETED COLUMN METRICS', 'VERIFIED EXACT POLARS CALCULATIONS', and 'RETRIEVED CONTEXT'.\n"
+            "2. Use inline footnote citations like [1], [2] when referencing facts, numbers, or conclusions from RETRIEVED CONTEXT chunks, and cite Knowledge Graph entities when explaining relationships.\n"
+            "3. Keep your response professional, precise, clear, and action-oriented.\n"
+            "4. Use bolding and structured lists to highlight key metrics or findings.\n"
+            "5. If the answer cannot be determined from the provided dataset context, clearly say so without making up numbers.\n"
+            "</INSTRUCTIONS>\n\n"
+            "CONTEXT:\n\"\"\"\n" + final_context + "\n\"\"\"\n"
+        )
+        return sources_list, system_prompt
 
     async def chat_with_report(
         self,
@@ -1312,127 +1448,13 @@ class EnhancedRAGService:
                 logger.warning("Golden query matching/execution failed (%s), proceeding to LLM RAG.", gq_err)
             
             try:
-                # 1. Route query & extract low/high-level keywords (LightRAG Pattern)
-                available_cols = []
-                if job_result:
-                    analysis = job_result.get("analysis", {})
-                    available_cols = list(analysis.get("summary", {}).keys()) + list(analysis.get("columns", {}).keys())
-
-                routing = await self.query_router.route_query(sanitized_q, available_cols)
-
-                # 2. Retrieve hybrid context chunks via two-stage RRF + Cross-Encoder Reranker
-                sources_list, context_chunk_str = await self._hybrid_retrieve_rrf(task_id, sanitized_q, k=k)
-
-                # 3. Knowledge Graph Traversal (LightRAG Dual-Level Local/Global Mode)
-                graph_store = self._get_or_load_graph_store(task_id, job_result)
-                graph_context_blocks = []
-                if graph_store:
-                    # Local 1-hop traversal for specific entity/column queries
-                    ll_kws = routing.get("ll_keywords", [])
-                    entity_ids = []
-                    for kw in ll_kws:
-                        col_id = f"col:{kw}"
-                        if graph_store.graph.has_node(col_id):
-                            entity_ids.append(col_id)
-                        elif graph_store.graph.has_node(kw):
-                            entity_ids.append(kw)
-                        else:
-                            # Fuzzy trigram fallback
-                            fuzzy_matches = graph_store.search_entities(kw, limit=1)
-                            if fuzzy_matches:
-                                entity_ids.append(fuzzy_matches[0]["id"])
-
-                    # If no entities matched routing keywords, search query directly
-                    if not entity_ids:
-                        direct_matches = graph_store.search_entities(sanitized_q, limit=2)
-                        for dm in direct_matches:
-                            entity_ids.append(dm["id"])
-
-                    if entity_ids:
-                        local_subgraph = graph_store.get_local_subgraph(entity_ids, max_hops=1)
-                        subgraph_md = graph_store.format_subgraph_markdown(local_subgraph)
-                        if subgraph_md:
-                            graph_context_blocks.append(subgraph_md)
-                        for n in local_subgraph.get("nodes", []):
-                            if n.get("entity_type") in ("FeatureColumn", "DataQualityIssue"):
-                                sources_list.insert(0, f"[Knowledge Graph] {n.get('entity_type')}: {n.get('name', n.get('id'))}")
-
-                        # If 2 or more entities are identified, extract explicit causal path
-                        if len(entity_ids) >= 2:
-                            causal = graph_store.find_path(entity_ids[0], entity_ids[1])
-                            if causal.get("found") and causal.get("explanation_markdown"):
-                                graph_context_blocks.append(causal["explanation_markdown"])
-
-                    # Global thematic relation retrieval for dataset-wide questions
-                    hl_kws = routing.get("hl_keywords", [])
-                    if hl_kws:
-                        global_rels = graph_store.get_global_relations(hl_kws)
-                        if global_rels:
-                            relations_md = graph_store.format_global_relations_markdown(global_rels)
-                            if relations_md:
-                                graph_context_blocks.append(relations_md)
-
-                    # Understand-Anything Guided Audit Tour and Layers injection
-                    if any(term in sanitized_q.lower() for term in ["tour", "overview", "walkthrough", "step", "layer", "architecture", "structure", "audit", "summary"]):
-                        try:
-                            tour_steps = graph_store.get_audit_tour(job_result.get("analysis") if job_result else None)
-                            if tour_steps:
-                                tour_md = ["### Guided Data Audit Tour (Pedagogical Overview)"]
-                                for s in tour_steps:
-                                    tour_md.append(f"- **Step {s['order']}: {s['title']}**: {s['description']} *(Insight: {s.get('auditInsight', '')})*")
-                                graph_context_blocks.append("\n".join(tour_md))
-                            
-                            layers = graph_store.get_layers()
-                            if layers:
-                                layer_md = ["### Dataset Architectural Layers"]
-                                for l in layers:
-                                    layer_md.append(f"- **{l['name']}**: {l['description']} ({l.get('nodeCount', len(l.get('nodeIds', [])))} entities)")
-                                graph_context_blocks.append("\n".join(layer_md))
-                        except Exception as tour_err:
-                            logger.debug("Failed retrieving audit tour/layers: %s", tour_err)
-
-                # 4. Build Structured Context, Conversation History & Polars Facts
-                structured_context = []
-                history_ctx = _format_chat_history(chat_history)
-                if history_ctx:
-                    structured_context.append(history_ctx)
-
-                if job_result:
-                    overview = _build_structured_job_context(job_result)
-                    if overview:
-                        structured_context.append(overview)
-
-                    targeted_facts = _extract_targeted_structured_context(sanitized_q, job_result)
-                    if targeted_facts:
-                        structured_context.append(f"\n{targeted_facts}")
-
-                    polars_facts = _execute_polars_data_query(sanitized_q, job_result)
-                    if polars_facts:
-                        structured_context.append(f"\n{polars_facts}")
-
-                if graph_context_blocks:
-                    structured_context.append("\n" + "\n\n".join(graph_context_blocks))
-
-                structured_context.append("\n--- RETRIEVED CONTEXT (Numbered Source Chunks) ---")
-                structured_context.append(context_chunk_str)
-
-                final_context = "\n".join(structured_context)
-
-                system_prompt = f"""You are an elite Lead Data Scientist & Business Intelligence AI. Answer the user's question based strictly on the provided dataset context below.
-
-<INSTRUCTIONS>
-1. Synthesize insights using 'DATASET SUMMARY', 'KNOWLEDGE GRAPH LOCAL ENTITY TOPOLOGY', 'KNOWLEDGE GRAPH GLOBAL THEMATIC RELATIONSHIPS', 'TARGETED COLUMN METRICS', 'VERIFIED EXACT POLARS CALCULATIONS', and 'RETRIEVED CONTEXT'.
-2. Use inline footnote citations like [1], [2] when referencing facts, numbers, or conclusions from RETRIEVED CONTEXT chunks, and cite Knowledge Graph nodes when explaining relationships.
-3. Keep your response professional, precise, clear, and action-oriented.
-4. Use bolding and structured lists to highlight key metrics or findings.
-5. If the answer cannot be determined from the provided dataset context, clearly say so without making up numbers.
-</INSTRUCTIONS>
-
-CONTEXT:
-\"\"\"
-{final_context}
-\"\"\"
-"""
+                sources_list, system_prompt = await self._prepare_rag_context(
+                    task_id,
+                    sanitized_q,
+                    job_result,
+                    chat_history=chat_history,
+                    k=k,
+                )
                 # 3. Try Google Antigravity Agent when enabled and configured with Gemini
                 gemini_key = settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY
                 if ANTIGRAVITY_AVAILABLE and gemini_key:
@@ -1615,107 +1637,12 @@ CONTEXT:
             except Exception as gq_err:
                 logger.warning("Golden query matching/execution in stream failed (%s), proceeding to RAG stream.", gq_err)
 
-            # 1. Route query & extract low/high-level keywords (LightRAG Pattern)
-            available_cols = []
-            if job_result:
-                analysis = job_result.get("analysis", {})
-                available_cols = list(analysis.get("summary", {}).keys()) + list(analysis.get("columns", {}).keys())
-
-            routing = await self.query_router.route_query(sanitized_q, available_cols)
-
-            # 2. Retrieve hybrid context chunks via two-stage RRF + Cross-Encoder Reranker
-            sources_list, context_chunk_str = await self._hybrid_retrieve_rrf(task_id, sanitized_q)
-
-            # 3. Knowledge Graph Traversal (LightRAG Dual-Level Local/Global Mode)
-            graph_store = self._get_or_load_graph_store(task_id, job_result)
-            graph_context_blocks = []
-            if graph_store:
-                # Local 1-hop traversal for specific entity/column queries
-                ll_kws = routing.get("ll_keywords", [])
-                entity_ids = []
-                for kw in ll_kws:
-                    col_id = f"col:{kw}"
-                    if graph_store.graph.has_node(col_id):
-                        entity_ids.append(col_id)
-                    elif graph_store.graph.has_node(kw):
-                        entity_ids.append(kw)
-                if entity_ids:
-                    local_subgraph = graph_store.get_local_subgraph(entity_ids, max_hops=1)
-                    subgraph_md = graph_store.format_subgraph_markdown(local_subgraph)
-                    if subgraph_md:
-                        graph_context_blocks.append(subgraph_md)
-                    for n in local_subgraph.get("nodes", []):
-                        if n.get("entity_type") in ("FeatureColumn", "DataQualityIssue"):
-                            sources_list.insert(0, f"[Knowledge Graph] {n.get('entity_type')}: {n.get('name', n.get('id'))}")
-
-                # Global thematic relation retrieval for dataset-wide questions
-                hl_kws = routing.get("hl_keywords", [])
-                if hl_kws:
-                    global_rels = graph_store.get_global_relations(hl_kws)
-                    if global_rels:
-                        relations_md = graph_store.format_global_relations_markdown(global_rels)
-                        if relations_md:
-                            graph_context_blocks.append(relations_md)
-
-                # Understand-Anything Guided Audit Tour and Layers injection
-                if any(term in sanitized_q.lower() for term in ["tour", "overview", "walkthrough", "step", "layer", "architecture", "structure", "audit", "summary"]):
-                    try:
-                        tour_steps = graph_store.get_audit_tour(job_result.get("analysis") if job_result else None)
-                        if tour_steps:
-                            tour_md = ["### Guided Data Audit Tour (Pedagogical Overview)"]
-                            for s in tour_steps:
-                                tour_md.append(f"- **Step {s['order']}: {s['title']}**: {s['description']} *(Insight: {s.get('auditInsight', '')})*")
-                            graph_context_blocks.append("\n".join(tour_md))
-                        
-                        layers = graph_store.get_layers()
-                        if layers:
-                            layer_md = ["### Dataset Architectural Layers"]
-                            for l in layers:
-                                layer_md.append(f"- **{l['name']}**: {l['description']} ({l.get('nodeCount', len(l.get('nodeIds', [])))} entities)")
-                            graph_context_blocks.append("\n".join(layer_md))
-                    except Exception as tour_err:
-                        logger.debug("Failed retrieving audit tour/layers: %s", tour_err)
-
-            # 4. Extract targeted column metrics & Polars exact calculations
-            targeted_facts = _extract_targeted_structured_context(sanitized_q, job_result)
-            polars_facts = _execute_polars_data_query(sanitized_q, job_result)
-            history_ctx = _format_chat_history(chat_history)
-            
-            # 5. Assemble structured system context
-            structured_context = []
-            if history_ctx:
-                structured_context.append(history_ctx)
-
-            if job_result:
-                overview = _build_structured_job_context(job_result)
-                if overview:
-                    structured_context.append(overview)
-            
-            if targeted_facts:
-                structured_context.append(f"\n{targeted_facts}")
-
-            if polars_facts:
-                structured_context.append(f"\n{polars_facts}")
-
-            if graph_context_blocks:
-                structured_context.append("\n" + "\n\n".join(graph_context_blocks))
-
-            structured_context.append("\n--- RETRIEVED CONTEXT (Numbered Source Chunks) ---")
-            structured_context.append(context_chunk_str)
-
-            final_context = "\n".join(structured_context)
-
-            system_prompt = (
-                "You are an elite Lead Data Scientist & Business Intelligence AI. "
-                "Answer the user's question based strictly on the provided dataset context below.\n\n"
-                "<INSTRUCTIONS>\n"
-                "1. Synthesize insights using 'DATASET SUMMARY', 'KNOWLEDGE GRAPH LOCAL ENTITY TOPOLOGY', 'KNOWLEDGE GRAPH GLOBAL THEMATIC RELATIONSHIPS', 'KEY FINDINGS', 'TARGETED COLUMN METRICS', 'VERIFIED EXACT POLARS CALCULATIONS', and 'RETRIEVED CONTEXT'.\n"
-                "2. Use inline footnote citations like [1], [2] when referencing facts, numbers, or conclusions from RETRIEVED CONTEXT chunks, and cite Knowledge Graph entities when explaining relationships.\n"
-                "3. Keep your response professional, precise, clear, and action-oriented.\n"
-                "4. Use bolding and structured lists to highlight key metrics or findings.\n"
-                "5. If the answer cannot be determined from the provided dataset context, clearly say so without making up numbers.\n"
-                "</INSTRUCTIONS>\n\n"
-                "CONTEXT:\n---\n" + final_context + "\n---"
+            sources_list, system_prompt = await self._prepare_rag_context(
+                task_id,
+                sanitized_q,
+                job_result,
+                chat_history=chat_history,
+                k=6,
             )
             followups = _generate_suggested_followups(job_result)
 

@@ -5,17 +5,20 @@ interactive Vis.js HTML, and blast radius impact analysis.
 """
 from __future__ import annotations
 import os
-import json
+import tempfile
+from io import BytesIO
 import logging
 from typing import Dict, Any, List, Optional
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request, Depends
-from fastapi.responses import HTMLResponse, FileResponse, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 from app.core.auth import verify_api_key, validate_task_id, check_task_ownership, get_authenticated_owner_id
-from app.services.task_manager import title_task_manager
+from app.services.task_manager import JobWriteConflict, title_task_manager
+from app.services.storage import get_storage_provider
 from app.core.graph_store import DatasetGraphStore
 from app.services.dataset_graph_builder import build_dataset_graph
 from app.services.graphify.export_bridge import export_graph_to_format
@@ -24,17 +27,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
-
-
-def _get_cache_dir() -> str:
-    cache_dir = os.path.join(BASE_DIR, "temp_cache")
-    os.makedirs(cache_dir, exist_ok=True)
-    return cache_dir
-
-
-async def _resolve_graph_store(task_id: str, request: Request) -> DatasetGraphStore:
-    """Helper to validate ownership, check cache, or build the graph dynamically."""
+async def _authorized_job(task_id: str, request: Request):
     validate_task_id(task_id)
     job = await title_task_manager.get_job_async(task_id)
     if not job:
@@ -43,50 +36,44 @@ async def _resolve_graph_store(task_id: str, request: Request) -> DatasetGraphSt
     caller_owner_id = get_authenticated_owner_id(request)
     check_task_ownership(job.owner_id, caller_owner_id)
 
-    cache_dir = _get_cache_dir()
-    graph_path = os.path.join(cache_dir, f"{task_id}_graph.json")
+    return job
 
-    # 1. Try loading from local cache, then shared StorageProvider
-    store = DatasetGraphStore.load_from_file(task_id, graph_path)
-    if store and store.graph and store.graph.number_of_nodes() > 0:
+
+def _graph_from_job(job):
+    if not isinstance(job.result, dict) or not job.result:
+        raise HTTPException(404, "No dataset analysis available to construct knowledge graph.")
+    ref = job.result.get("graph_file_ref")
+    if ref:
+        path = get_storage_provider().get_absolute_path(ref)
+        store = DatasetGraphStore.load_from_file(job.id, path)
+        if store is None:
+            raise HTTPException(503, "Saved graph temporarily unavailable.")
         return store
+    if "graph_file_ref" not in job.result:
+        # Older workers saved lineage only in the local graph cache.
+        path = Path(__file__).resolve().parents[3] / "temp_cache" / f"{job.id}_graph.json"
+        legacy = DatasetGraphStore.load_from_file(job.id, str(path))
+        if legacy is not None:
+            return legacy
+    from app.services.report_normalizer import extract_ledger_issues
+    return build_dataset_graph(job.id, job.result, extract_ledger_issues(job.result))
 
-    graph_file_ref = job.result.get("graph_file_ref") if isinstance(job.result, dict) else None
-    if graph_file_ref:
-        try:
-            from app.services.storage import get_storage_provider
-            resolved_graph = get_storage_provider().get_absolute_path(graph_file_ref)
-            if os.path.exists(resolved_graph):
-                store = DatasetGraphStore.load_from_file(task_id, resolved_graph)
-                if store and store.graph and store.graph.number_of_nodes() > 0:
-                    store.save_to_file(graph_path)
-                    return store
-        except Exception as err:
-            logger.debug("Could not restore graph from StorageProvider (%s): %s", graph_file_ref, err)
 
-    # 2. Build dynamically from job result
-    if job.result and isinstance(job.result, dict):
-        try:
-            from app.services.report_normalizer import extract_ledger_issues
-            ledger_issues = extract_ledger_issues(job.result)
-            store = build_dataset_graph(task_id, job.result, ledger_issues)
-            store.save_to_file(graph_path)
-            try:
-                from app.services.storage import get_storage_provider
-                with open(graph_path, "rb") as gf:
-                    job.result["graph_file_ref"] = get_storage_provider().save_upload(gf, f"{task_id}_graph.json")
-                    await title_task_manager.update_result_async(task_id, job.result)
-            except Exception as st_err:
-                logger.debug("Could not persist graph to StorageProvider: %s", st_err)
-            # Generate HTML view
-            html_path = os.path.join(cache_dir, f"{task_id}_graph.html")
-            store.generate_html(html_path)
-            return store
-        except Exception as e:
-            logger.error("Failed to build dataset knowledge graph: %s", e)
-            raise HTTPException(status_code=500, detail=f"Failed to generate knowledge graph: {str(e)}")
+async def _resolve_graph_store(task_id: str, request: Request) -> DatasetGraphStore:
+    job = await _authorized_job(task_id, request)
+    return await run_in_threadpool(_graph_from_job, job)
 
-    raise HTTPException(status_code=404, detail="No dataset analysis available to construct knowledge graph.")
+
+def _render_graph(store, graph_format: str) -> bytes:
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, f"graph.{graph_format}")
+        if graph_format == "html":
+            store.generate_html(path)
+        elif graph_format == "svg":
+            store.generate_svg(path)
+        else:
+            export_graph_to_format(store.graph, graph_format, path)
+        return Path(path).read_bytes()
 
 
 @router.get("/jobs/{task_id}/graph")
@@ -161,19 +148,7 @@ async def get_graph_interactive_html(
     Can be viewed in browser or downloaded for offline analysis.
     """
     store = await _resolve_graph_store(task_id, request)
-    cache_dir = _get_cache_dir()
-    html_path = os.path.join(cache_dir, f"{task_id}_graph.html")
-
-    if not os.path.exists(html_path):
-        store.generate_html(html_path)
-
-    try:
-        with open(html_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        return HTMLResponse(content=content)
-    except Exception as e:
-        logger.error("Error reading graph HTML file: %s", e)
-        raise HTTPException(status_code=500, detail="Could not read interactive HTML graph.")
+    return HTMLResponse(content=await run_in_threadpool(_render_graph, store, "html"))
 
 
 @router.get("/jobs/{task_id}/graph/path")
@@ -230,30 +205,12 @@ async def export_graph(
     - json: Standard node-link JSON
     """
     store = await _resolve_graph_store(task_id, request)
-    cache_dir = _get_cache_dir()
-
-    if format == "html":
-        html_path = os.path.join(cache_dir, f"{task_id}_graph.html")
-        if not os.path.exists(html_path):
-            store.generate_html(html_path)
-        return FileResponse(html_path, media_type="text/html", filename=f"{task_id}_graph.html")
-
-    if format == "svg":
-        svg_path = os.path.join(cache_dir, f"{task_id}_graph.svg")
-        store.generate_svg(svg_path)
-        return FileResponse(svg_path, media_type="image/svg+xml", filename=f"{task_id}_graph.svg")
-
-    ext_map = {"cypher": "cyp", "graphml": "graphml", "json": "json"}
-    ext = ext_map.get(format, "json")
-    out_path = os.path.join(cache_dir, f"{task_id}_graph.{ext}")
-    export_graph_to_format(store.graph, format, out_path)
-
-    media_types = {
-        "cypher": "text/plain",
-        "graphml": "application/xml",
-        "json": "application/json"
-    }
-    return FileResponse(out_path, media_type=media_types.get(format, "text/plain"), filename=f"{task_id}_graph.{ext}")
+    content = await run_in_threadpool(_render_graph, store, format)
+    media_types = {"html": "text/html", "svg": "image/svg+xml", "cypher": "text/plain",
+                   "graphml": "application/xml", "json": "application/json"}
+    extension = "cyp" if format == "cypher" else format
+    return Response(content, media_type=media_types[format],
+                    headers={"Content-Disposition": f'attachment; filename="{task_id}_graph.{extension}"'})
 
 
 class SQLLineageRequest(BaseModel):
@@ -272,12 +229,34 @@ async def ingest_sql_lineage(
     Parses a SQL statement and attaches its table/view/CTE lineage
     directly to the task's dataset knowledge graph.
     """
-    store = await _resolve_graph_store(task_id, request)
-    lineage = store.attach_sql(payload.sql, dialect=payload.dialect or "snowflake")
-    # Re-cluster to incorporate new SQL nodes in topological domains
-    store.cluster()
-    cache_dir = _get_cache_dir()
-    store.save_to_file(os.path.join(cache_dir, f"{task_id}_graph.json"))
+    job = await _authorized_job(task_id, request)
+    storage = get_storage_provider()
+
+    def _stage_graph():
+        store = _graph_from_job(job)
+        lineage = store.attach_sql(payload.sql, dialect=payload.dialect or "snowflake")
+        store.cluster()
+        content = BytesIO(store.to_json().encode("utf-8"))
+        return lineage, storage.save_upload(content, f"{task_id}_graph.json")
+
+    lineage, new_ref = await run_in_threadpool(_stage_graph)
+    old_ref = job.result.get("graph_file_ref")
+    try:
+        await title_task_manager.update_result_async(
+            task_id, {**job.result, "graph_file_ref": new_ref}, expected_version=job.version
+        )
+    except JobWriteConflict:
+        try:
+            await run_in_threadpool(storage.delete, new_ref)
+        except Exception:
+            logger.warning("Could not remove superseded graph for %s", task_id, exc_info=True)
+        raise
+    if old_ref and old_ref != new_ref:
+        try:
+            await run_in_threadpool(storage.delete, old_ref)
+        except Exception:
+            logger.warning("Could not remove previous graph for %s", task_id, exc_info=True)
+
     return {
         "success": True,
         "tables_found": len(lineage["nodes"]),
@@ -313,7 +292,7 @@ async def get_graph_audit_tour(
     for automated triage, auditor onboarding, or AI prompt injection.
     """
     store = await _resolve_graph_store(task_id, request)
-    job = title_task_manager.get_job(task_id)
+    job = await title_task_manager.get_job_async(task_id)
     analysis = job.result.get("analysis") if job and job.result else None
     return store.get_audit_tour(analysis_results=analysis)
 

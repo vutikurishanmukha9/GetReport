@@ -10,6 +10,7 @@ Provides intelligent suggestions for preparing data for machine learning:
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -65,7 +66,10 @@ def _suggest_encoding(df: pl.DataFrame, col: str) -> EncodingRecommendation:
             vc = cleaned_series.value_counts(sort=True)
             core_cats = [row[0] for row in vc.iter_rows() if (row[1] / n_total) >= 0.008]
             bool_tokens = {"true", "false", "yes", "no", "y", "n", "1", "0", "t", "f", "✓", "✗", "si", "oui", "non"}
-            is_bool_col = len(set(core_cats) & bool_tokens) >= 2 or all(c in bool_tokens for c in core_cats[:4])
+            is_bool_col = bool(core_cats) and (
+                len(set(core_cats) & bool_tokens) >= 2
+                or all(c in bool_tokens for c in core_cats[:4])
+            )
             if is_bool_col:
                 n_unique = 2
             elif 2 <= len(core_cats) <= 20:
@@ -84,7 +88,16 @@ def _suggest_encoding(df: pl.DataFrame, col: str) -> EncodingRecommendation:
     
     if null_pct > 0:
         considerations.append(f"Handle {null_pct:.1f}% missing values before encoding")
-    
+
+    if n_unique <= 1:
+        return EncodingRecommendation(
+            column=col,
+            recommended_encoding="drop_constant",
+            reason="Constant / zero-variance column (1 unique value) - drop rather than encode",
+            n_unique=n_unique,
+            considerations=considerations,
+        )
+
     if n_unique == 2:
         return EncodingRecommendation(
             column=col,
@@ -469,11 +482,18 @@ def analyze_feature_engineering(
     """
     logger.info("Starting feature engineering analysis...")
     
-    # Identify column types
+    # Identify column types (include parseable date-string columns so dates aren't treated as categories)
     numeric_cols = [c for c, t in df.schema.items() if t in (pl.Int64, pl.Float64, pl.Int32, pl.Float32)]
     cat_cols = [c for c in df.columns if c not in numeric_cols]
     datetime_cols = [c for c, t in df.schema.items() if t in (pl.Date, pl.Datetime)]
-    text_cols = [c for c in cat_cols if df[c].dtype == pl.Utf8]
+    try:
+        from app.services.analysis.time_series import detect_time_columns
+        for tcol in detect_time_columns(df):
+            if tcol not in datetime_cols:
+                datetime_cols.append(tcol)
+    except Exception:
+        pass
+    text_cols = [c for c in cat_cols if df[c].dtype == pl.Utf8 and c not in datetime_cols]
     
     # Filter out identifiers and sensitive credential columns (ssn, card, api_key, etc.)
     sensitive_or_id_patterns = ("id", "uuid", "guid", "ssn", "credit_card", "card", "pan", "api_key", "token", "secret", "password", "zip", "postal")
@@ -640,7 +660,6 @@ def cyclical_fourier_encoding(
     if time_col not in df.columns or period <= 0:
         return df
     
-    import math
     rad_expr = (2.0 * math.pi * pl.col(time_col).cast(pl.Float64)) / period
     
     return df.with_columns([

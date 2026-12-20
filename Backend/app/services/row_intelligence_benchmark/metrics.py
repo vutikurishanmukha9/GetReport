@@ -94,14 +94,17 @@ class Evaluation:
             self.intact_protect_count += sum((expected_held & actual_held).values())
 
     def report(self) -> dict[str, Any]:
+        rows_scanned = sum(self.verdicts.values())
         return {
             "per_code": {code: counts.report() for code, counts in sorted(self.row_codes.items())},
             "per_cell_code": {code: counts.report() for code, counts in sorted(self.cell_codes.items())},
             "verdict_counts": dict(sorted(self.verdicts.items())),
             "fault_verdict_counts": dict(sorted(self.fault_verdicts.items())),
             "fix_rows": self.fix_count,
+            "rows_scanned": rows_scanned,
             "false_fix_rows": self.false_fix_count,
             "false_fix_rate": _ratio(self.false_fix_count, self.fix_count),
+            "false_fix_rate_all_rows": _ratio(self.false_fix_count, rows_scanned),
             "protect_rows": self.protect_count,
             "protect_rows_intact": self.intact_protect_count,
             "protect_integrity_rate": _ratio(self.intact_protect_count, self.protect_count, 1.0),

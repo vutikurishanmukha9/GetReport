@@ -19,6 +19,7 @@ SSN_REGEX = re.compile(r"^(?:\d{3}-\d{2}-\d{4}|\d{9})$")
 IPV4_REGEX = re.compile(r"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$")
 CREDIT_CARD_CANDIDATE = re.compile(r"^[0-9]{4}[-\s]?[0-9]{4}[-\s]?[0-9]{4}[-\s]?[0-9]{1,7}$")
 SECRET_KEY_REGEX = re.compile(r"^(?:sk_live_[A-Za-z0-9]{8,}|AKIA[A-Z2-7]{12,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,})$")
+INLINE_EMAIL_PATTERN = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 INLINE_SECRET_PATTERN = re.compile(r"(?:sk_live_[A-Za-z0-9]{8,}|AKIA[A-Z2-7]{12,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,})")
 INLINE_SSN_PATTERN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 INLINE_CARD_PATTERN = re.compile(r"\b(\d{15,16})(?:\.\d+)?\b")
@@ -26,7 +27,7 @@ INLINE_CARD_PATTERN = re.compile(r"\b(\d{15,16})(?:\.\d+)?\b")
 
 def verify_luhn_checksum(card_number_str: str) -> bool:
     """Verifies standard Luhn MOD-10 algorithm for valid credit cards."""
-    digits = [int(c) for c in card_number_str if c.isdigit()]
+    digits = [int(c) for c in card_number_str if c.isdecimal()]
     if len(digits) < 13 or len(digits) > 19:
         return False
     
@@ -68,17 +69,17 @@ def mask_pii_value(val: str, pii_type: str) -> str:
         return "***@***"
 
     elif pii_type == "CREDIT_CARD":
-        digits = [c for c in s if c.isdigit()]
+        digits = [c for c in s if c.isdecimal()]
         last4 = "".join(digits[-4:]) if len(digits) >= 4 else "xxxx"
         return f"****-****-****-{last4}"
 
     elif pii_type == "SSN":
-        digits = [c for c in s if c.isdigit()]
+        digits = [c for c in s if c.isdecimal()]
         last4 = "".join(digits[-4:]) if len(digits) >= 4 else "xxxx"
         return f"***-**-{last4}"
 
     elif pii_type == "PHONE":
-        digits = [c for c in s if c.isdigit()]
+        digits = [c for c in s if c.isdecimal()]
         last4 = "".join(digits[-4:]) if len(digits) >= 4 else "xxxx"
         return f"(***) ***-{last4}"
 
@@ -93,13 +94,14 @@ def mask_pii_value(val: str, pii_type: str) -> str:
 
 def mask_any_pii_in_text(raw_text: str) -> str:
     """
-    Sanitize any inline text by detecting and masking SSNs, API keys/secrets,
-    and Luhn-valid credit card numbers. Zero-leak guaranteed.
+    Sanitize any inline text by detecting and masking email addresses, SSNs, recognized API keys,
+    and Luhn-valid card numbers.
     """
     if not raw_text or not isinstance(raw_text, str):
         return raw_text
 
-    text = INLINE_SECRET_PATTERN.sub("[REDACTED_API_KEY]", raw_text)
+    text = INLINE_EMAIL_PATTERN.sub("[REDACTED_EMAIL]", raw_text)
+    text = INLINE_SECRET_PATTERN.sub("[REDACTED_API_KEY]", text)
     text = INLINE_SSN_PATTERN.sub("***-**-****", text)
 
     def _replace_card(match: re.Match) -> str:

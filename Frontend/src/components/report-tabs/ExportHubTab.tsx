@@ -37,7 +37,7 @@ export function ExportHubTab({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <Card className="border border-border/80 bg-card shadow-premium rounded-3xl p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
+      <Card className="border border-border/80 bg-card rounded-lg p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
         <div className="space-y-3">
           <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
             <FileText className="h-5 w-5" />
@@ -51,7 +51,7 @@ export function ExportHubTab({
         </div>
         <div className="pt-6">
           <Button
-            className="w-full rounded-xl bg-primary text-primary-foreground font-semibold text-xs shadow-2xs gap-2"
+            className="w-full rounded-xl bg-primary text-primary-foreground font-semibold text-xs gap-2"
             disabled={isDownloadingPdf}
             onClick={onDownloadPdf}
           >
@@ -61,9 +61,9 @@ export function ExportHubTab({
         </div>
       </Card>
 
-      <Card className="border border-border/80 bg-card shadow-premium rounded-3xl p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
+      <Card className="border border-border/80 bg-card rounded-lg p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
         <div className="space-y-3">
-          <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-success/10 text-success flex items-center justify-center">
             <BookOpen className="h-5 w-5" />
           </div>
           <div>
@@ -76,7 +76,7 @@ export function ExportHubTab({
         <div className="pt-6">
           <Button
             variant="outline"
-            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs shadow-xs gap-2 transition-all"
+            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs gap-2 transition-all"
             onClick={() => onDownloadExport("html")}
           >
             <Download className="h-3.5 w-3.5" />
@@ -85,9 +85,9 @@ export function ExportHubTab({
         </div>
       </Card>
 
-      <Card className="border border-border/80 bg-card shadow-premium rounded-3xl p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
+      <Card className="border border-border/80 bg-card rounded-lg p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
         <div className="space-y-3">
-          <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-success/10 text-success flex items-center justify-center">
             <FileSpreadsheet className="h-5 w-5" />
           </div>
           <div>
@@ -100,7 +100,7 @@ export function ExportHubTab({
         <div className="pt-6">
           <Button
             variant="outline"
-            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs shadow-xs gap-2 transition-all"
+            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs gap-2 transition-all"
             onClick={() => onDownloadExport("xlsx")}
           >
             <Download className="h-3.5 w-3.5" />
@@ -109,9 +109,9 @@ export function ExportHubTab({
         </div>
       </Card>
 
-      <Card className="border border-border/80 bg-card shadow-premium rounded-3xl p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
+      <Card className="border border-border/80 bg-card rounded-lg p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
         <div className="space-y-3">
-          <div className="h-10 w-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-warning/10 text-warning flex items-center justify-center">
             <FileSpreadsheet className="h-5 w-5" />
           </div>
           <div>
@@ -124,7 +124,7 @@ export function ExportHubTab({
         <div className="pt-6">
           <Button
             variant="outline"
-            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs shadow-xs gap-2 transition-all"
+            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs gap-2 transition-all"
             onClick={() => onDownloadExport("csv")}
           >
             <Download className="h-3.5 w-3.5" />
@@ -133,9 +133,9 @@ export function ExportHubTab({
         </div>
       </Card>
 
-      <Card className="border border-border/80 bg-card shadow-premium rounded-3xl p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
+      <Card className="border border-border/80 bg-card rounded-lg p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
         <div className="space-y-3">
-          <div className="h-10 w-10 rounded-xl bg-purple-500/10 text-purple-600 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-brand/10 text-brand flex items-center justify-center">
             <Table2 className="h-5 w-5" />
           </div>
           <div>
@@ -148,7 +148,7 @@ export function ExportHubTab({
         <div className="pt-6">
           <Button
             variant="outline"
-            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs shadow-xs gap-2 transition-all"
+            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs gap-2 transition-all"
             onClick={() => onDownloadExport("parquet")}
           >
             <Download className="h-3.5 w-3.5" />
@@ -157,9 +157,9 @@ export function ExportHubTab({
         </div>
       </Card>
 
-      <Card className="border border-border/80 bg-card shadow-premium rounded-3xl p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
+      <Card className="border border-border/80 bg-card rounded-lg p-6 flex flex-col justify-between hover:border-primary/40 transition-all">
         <div className="space-y-3">
-          <div className="h-10 w-10 rounded-xl bg-stone-200 text-stone-700 dark:bg-white/[0.05] dark:text-zinc-300 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-secondary text-foreground flex items-center justify-center">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
@@ -172,7 +172,7 @@ export function ExportHubTab({
         <div className="pt-6">
           <Button
             variant="outline"
-            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs shadow-xs gap-2 transition-all"
+            className="w-full rounded-xl border-border/80 bg-secondary/80 hover:bg-secondary text-foreground font-semibold text-xs gap-2 transition-all"
             onClick={() => void handleGxDownload()}
           >
             <Download className="h-3.5 w-3.5" />

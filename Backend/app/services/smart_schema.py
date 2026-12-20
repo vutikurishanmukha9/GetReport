@@ -10,6 +10,7 @@ Provides intelligent schema analysis and correction suggestions:
 from __future__ import annotations
 
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -301,19 +302,21 @@ def _detect_foreign_key_relationships(df: pl.DataFrame) -> list[RelationshipDete
 def _detect_derived_columns(df: pl.DataFrame) -> list[RelationshipDetection]:
     """Detect columns that appear to be derived from others."""
     relationships = []
-    numeric_cols = [c for c, t in df.schema.items() if t in (pl.Int64, pl.Float64)]
-    
-    if len(numeric_cols) < 2:
+    numeric_cols = [c for c, t in df.schema.items() if t in (pl.Int64, pl.Float64)][:12]
+
+    if len(numeric_cols) < 3:
         return []
-    
+
+    sample_df = df.select(numeric_cols).head(2000)
+
     # Check for sum/product relationships
     for i, col1 in enumerate(numeric_cols):
         for j, col2 in enumerate(numeric_cols[i+1:], i+1):
-            for k, col3 in enumerate(numeric_cols[j+1:], j+1):
+            for col3 in numeric_cols[j+1:]:
                 try:
                     # Check if col3 = col1 + col2
-                    diff = (df[col3] - (df[col1] + df[col2])).abs()
-                    if diff.mean() < 0.01:
+                    diff_mean = (sample_df[col3] - (sample_df[col1] + sample_df[col2])).abs().mean()
+                    if diff_mean is not None and diff_mean < 0.01:
                         relationships.append(RelationshipDetection(
                             source_column=col3,
                             target_column=f"{col1} + {col2}",
@@ -321,10 +324,10 @@ def _detect_derived_columns(df: pl.DataFrame) -> list[RelationshipDetection]:
                             confidence=0.85,
                             details=f"{col3} appears to be sum of {col1} and {col2}"
                         ))
-                    
+
                     # Check if col3 = col1 * col2
-                    product_diff = (df[col3] - (df[col1] * df[col2])).abs()
-                    if product_diff.mean() < 0.01:
+                    prod_mean = (sample_df[col3] - (sample_df[col1] * sample_df[col2])).abs().mean()
+                    if prod_mean is not None and prod_mean < 0.01:
                         relationships.append(RelationshipDetection(
                             source_column=col3,
                             target_column=f"{col1} * {col2}",
@@ -332,9 +335,9 @@ def _detect_derived_columns(df: pl.DataFrame) -> list[RelationshipDetection]:
                             confidence=0.85,
                             details=f"{col3} appears to be product of {col1} and {col2}"
                         ))
-                except:
+                except Exception:
                     pass
-    
+
     return relationships[:5]
 
 
@@ -383,14 +386,22 @@ def _detect_schema_issues(df: pl.DataFrame) -> list[SchemaIssue]:
                         suggestion=f"Standardize with: df['{col}'].str.to_lowercase()"
                     ))
         
-        # Check for constant columns
-        n_unique = series.n_unique()
-        if n_unique == 1:
+        # Check for constant columns (ignore nulls so a single trailing footer null does not hide constancy)
+        non_null_series = series.drop_nulls()
+        n_unique = non_null_series.n_unique()
+        is_const = n_unique == 1 and non_null_series.len() > 0
+        if not is_const and series.dtype.is_numeric() and non_null_series.len() > 1:
+            try:
+                std_val = non_null_series.std()
+                is_const = std_val is not None and std_val == 0.0
+            except Exception:
+                pass
+        if is_const:
             issues.append(SchemaIssue(
                 column=col,
                 issue_type="constant_column",
                 severity="medium",
-                description="Column has only one unique value",
+                description="Column has only one unique value (constant / zero-variance)",
                 affected_rows=series.len(),
                 suggestion=f"Consider dropping: df.drop('{col}')"
             ))
@@ -472,88 +483,112 @@ def discover_symbolic_equations(df: pl.DataFrame, numeric_cols: list[str] | None
     if len(numeric_cols) < 3 or df.height < 5:
         return []
         
-    # Cap to top 15 columns and subsample rows to prevent RAM spikes on large tables
+    # Cap to top 15 columns and subsample rows to prevent RAM spikes on large tables.
+    # Avoid filtering finite across all 15 columns jointly so missingness in one column does not shrink valid triplets.
     eval_cols = numeric_cols[:15]
-    clean_df = df.select([pl.col(c).cast(pl.Float64) for c in eval_cols]).filter(
-        pl.all_horizontal([pl.col(c).is_finite() for c in eval_cols])
-    )
-    if clean_df.height < 5:
-        return []
-    if clean_df.height > 3000:
-        clean_df = clean_df.sample(3000)
-        
+    sample_df = df.select([pl.col(c).cast(pl.Float64, strict=False) for c in eval_cols])
+    if sample_df.height > 3000:
+        sample_df = sample_df.sample(3000, seed=42)
+
     # Pre-extract numpy arrays once to avoid tens of thousands of duplicate allocations in the loop
-    col_arrays = {c: clean_df[c].to_numpy() for c in eval_cols}
+    col_arrays = {c: sample_df[c].to_numpy() for c in eval_cols}
     equations = []
-    min_points = min(20, clean_df.height)
-    
+    min_points = min(20, sample_df.height)
+
+    def _matches_identity(diff_vals: np.ndarray, valid_mask: np.ndarray) -> tuple[bool, float]:
+        n_valid = int(valid_mask.sum())
+        if n_valid < min_points:
+            return False, 0.0
+        diffs = diff_vals[valid_mask]
+        rate = float((diffs < 0.05).mean())
+        if rate >= 0.95:
+            return True, rate
+        # Handle datasets where upstream imputation alters ~15-20% of rows independently
+        if rate >= 0.75 and float(np.median(diffs)) < 0.01:
+            return True, rate
+        return False, rate
+
     old_err = np.seterr(all="ignore")
     try:
         for i, target_col in enumerate(eval_cols):
             other_cols = [c for j, c in enumerate(eval_cols) if j != i]
             target_series = col_arrays[target_col]
-            
+            t_fin = np.isfinite(target_series)
+            if t_fin.sum() < min_points:
+                continue
+
             for a_idx, col_a in enumerate(other_cols):
                 a_vals = col_arrays[col_a]
+                ta_fin = t_fin & np.isfinite(a_vals)
+                if ta_fin.sum() < min_points:
+                    continue
                 for col_b in other_cols[a_idx + 1:]:
                     b_vals = col_arrays[col_b]
-                    
+                    tab_fin = ta_fin & np.isfinite(b_vals)
+                    if tab_fin.sum() < min_points:
+                        continue
+
                     # Formula 1: C = A + B
                     sum_diff = np.abs((a_vals + b_vals) - target_series)
-                    valid_mask = np.isfinite(sum_diff)
-                    if valid_mask.sum() >= min_points and (sum_diff[valid_mask] < 0.05).mean() >= 0.95:
+                    valid_mask = tab_fin & np.isfinite(sum_diff)
+                    ok, conf = _matches_identity(sum_diff, valid_mask)
+                    if ok:
                         equations.append({
                             "target_column": target_col,
                             "formula": f"{target_col} = {col_a} + {col_b}",
                             "equation_type": "additive_sum",
                             "variables": [col_a, col_b],
-                            "confidence": round(float((sum_diff[valid_mask] < 0.05).mean()), 3)
+                            "confidence": round(conf, 3)
                         })
                         continue
-                    
+
                     # Formula 2: C = A - B
                     sub_diff_1 = np.abs((a_vals - b_vals) - target_series)
-                    v1 = np.isfinite(sub_diff_1)
-                    if v1.sum() >= min_points and (sub_diff_1[v1] < 0.05).mean() >= 0.95:
+                    v1 = tab_fin & np.isfinite(sub_diff_1)
+                    ok1, conf1 = _matches_identity(sub_diff_1, v1)
+                    if ok1:
                         equations.append({
                             "target_column": target_col,
                             "formula": f"{target_col} = {col_a} - {col_b}",
                             "equation_type": "subtraction",
                             "variables": [col_a, col_b],
-                            "confidence": round(float((sub_diff_1[v1] < 0.05).mean()), 3)
+                            "confidence": round(conf1, 3)
                         })
                         continue
-                    
+
                     # Formula 3: C = B - A
                     sub_diff_2 = np.abs((b_vals - a_vals) - target_series)
-                    v2 = np.isfinite(sub_diff_2)
-                    if v2.sum() >= min_points and (sub_diff_2[v2] < 0.05).mean() >= 0.95:
+                    v2 = tab_fin & np.isfinite(sub_diff_2)
+                    ok2, conf2 = _matches_identity(sub_diff_2, v2)
+                    if ok2:
                         equations.append({
                             "target_column": target_col,
                             "formula": f"{target_col} = {col_b} - {col_a}",
                             "equation_type": "subtraction",
                             "variables": [col_b, col_a],
-                            "confidence": round(float((sub_diff_2[v2] < 0.05).mean()), 3)
+                            "confidence": round(conf2, 3)
                         })
                         continue
-                    
+
                     # Formula 4: C = A * B
                     prod_diff = np.abs((a_vals * b_vals) - target_series)
-                    vp = np.isfinite(prod_diff)
-                    if vp.sum() >= min_points and (prod_diff[vp] < 0.05).mean() >= 0.95:
+                    vp = tab_fin & np.isfinite(prod_diff)
+                    okp, confp = _matches_identity(prod_diff, vp)
+                    if okp:
                         equations.append({
                             "target_column": target_col,
                             "formula": f"{target_col} = {col_a} * {col_b}",
                             "equation_type": "multiplication",
                             "variables": [col_a, col_b],
-                            "confidence": round(float((prod_diff[vp] < 0.05).mean()), 3)
+                            "confidence": round(confp, 3)
                         })
                         continue
-                    
+
                     # Formula 5: C = A / B (where B != 0 and finite)
-                    if (np.abs(b_vals) > 1e-6).all():
+                    b_valid = b_vals[tab_fin]
+                    if len(b_valid) >= min_points and (np.abs(b_valid) > 1e-6).all():
                         with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
-                            div_diff = np.abs((a_vals / b_vals) - target_series)
+                            div_diff = np.abs((a_vals[tab_fin] / b_valid) - target_series[tab_fin])
                             if np.isfinite(div_diff).all() and np.max(div_diff) < 1e-4:
                                 equations.append({
                                     "target_column": target_col,
@@ -565,9 +600,10 @@ def discover_symbolic_equations(df: pl.DataFrame, numeric_cols: list[str] | None
                                 continue
 
                     # Formula 5b: C = B / A (where A != 0 and finite)
-                    if (np.abs(a_vals) > 1e-6).all():
+                    a_valid = a_vals[tab_fin]
+                    if len(a_valid) >= min_points and (np.abs(a_valid) > 1e-6).all():
                         with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
-                            div_diff_2 = np.abs((b_vals / a_vals) - target_series)
+                            div_diff_2 = np.abs((b_vals[tab_fin] / a_valid) - target_series[tab_fin])
                             if np.isfinite(div_diff_2).all() and np.max(div_diff_2) < 1e-4:
                                 equations.append({
                                     "target_column": target_col,
@@ -653,7 +689,11 @@ def analyze_smart_schema(df: pl.DataFrame) -> SmartSchemaResult:
                     confidence=conf,
                     reason=f"String column contains {conf*100:.0f}% numeric values",
                     sample_values=[str(s) for s in samples],
-                    conversion_code=f"df['{col}'].cast(pl.Float64)" if suggested == "float" else f"df['{col}'].cast(pl.Int64)"
+                    conversion_code=(
+                        f"df = df.with_columns(pl.col({repr(col)}).cast(pl.Float64, strict=False))"
+                        if suggested == "float"
+                        else f"df = df.with_columns(pl.col({repr(col)}).cast(pl.Int64, strict=False))"
+                    ),
                 ))
                 continue
             
@@ -668,7 +708,7 @@ def analyze_smart_schema(df: pl.DataFrame) -> SmartSchemaResult:
                     confidence=conf,
                     reason=f"String column contains {conf*100:.0f}% date values",
                     sample_values=[str(s) for s in samples],
-                    conversion_code=f"df['{col}'].str.to_date()"
+                    conversion_code=f"df = df.with_columns(pl.col({repr(col)}).str.to_date(strict=False))",
                 ))
                 continue
             
@@ -699,7 +739,7 @@ def analyze_smart_schema(df: pl.DataFrame) -> SmartSchemaResult:
                     confidence=conf,
                     reason="Numeric values appear to be Excel serial dates",
                     sample_values=[str(int(s)) for s in samples],
-                    conversion_code=f"pl.from_epoch(df['{col}'], unit='d')"
+                    conversion_code=f"df = df.with_columns(pl.from_epoch(pl.col({repr(col)}), time_unit='d').alias({repr(col)}))",
                 ))
                 continue
             
@@ -713,8 +753,8 @@ def analyze_smart_schema(df: pl.DataFrame) -> SmartSchemaResult:
                     suggested_type="categorical",
                     confidence=conf,
                     reason=f"Only {series.n_unique()} unique values - likely categorical",
-                    sample_values=[str(int(s)) if s == int(s) else str(s) for s in samples],
-                    conversion_code=f"df['{col}'].cast(pl.Categorical)"
+                    sample_values=[str(int(s)) if math.isfinite(float(s)) and s == int(s) else str(s) for s in samples],
+                    conversion_code=f"df = df.with_columns(pl.col({repr(col)}).cast(pl.Utf8).cast(pl.Categorical))",
                 ))
     
     # Detect relationships

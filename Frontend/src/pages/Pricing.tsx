@@ -1,17 +1,10 @@
-import { useState } from "react";
-import { 
-  Check, ArrowRight, 
-  ChevronDown, ChevronUp,
-  FileSpreadsheet, SlidersHorizontal, BarChart3, FileText,
-  ShieldCheck
-} from "lucide-react";
+import { ArrowDown, ArrowRight, Check } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { BackgroundGrid } from "@/components/BackgroundGrid";
+import { CtaBanner } from "@/components/CtaBanner";
+import { ProductFaq } from "@/components/ProductFaq";
 
 interface FeatureCategory {
   category: string;
@@ -89,234 +82,69 @@ const faqs = [
   }
 ];
 
-export const Pricing = () => {
-  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
-  const toggleFaq = (index: number) => {
-    setOpenFaqIndex(prev => prev === index ? null : index);
-  };
-
-  return (
-    <div className="min-h-screen flex flex-col bg-[#F5F2EB] text-stone-900 dark:bg-[#07080a] dark:text-zinc-100 animate-in fade-in duration-500 relative">
-      {/* Technical Background Grid & Film Grain */}
-      <BackgroundGrid patternId="pricing-grid-blueprint" />
-
-      <Header onReset={() => {}} showReset={false} />
-
-      <main className="flex-1 pt-24 sm:pt-28 relative z-10">
-        {/* Header */}
-        <div className="border-b border-stone-300/80 bg-[#FAF8F5]/50 backdrop-blur-xs dark:border-white/[0.08] dark:bg-[#07080a]/50 py-8 sm:py-14 relative z-10">
-          <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-4xl text-center space-y-3 sm:space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-stone-300 bg-stone-100 text-stone-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-300 text-xs font-sans font-medium">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Open source, free for personal and enterprise use</span>
-            </div>
-
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-sans font-black text-stone-900 dark:text-white tracking-[-0.03em] leading-[1.12]">
-              Full platform access. <span className="text-stone-500 dark:text-zinc-400 block mt-1">Zero paywalls.</span>
-            </h1>
-            
-            <p className="text-sm sm:text-base text-stone-600 dark:text-zinc-400 max-w-2xl mx-auto leading-relaxed font-sans">
-              No subscriptions, tiered limitations, or credit cards. Complete data quality scoring, multi-dataset joins, and PDF reports for everyone.
+export const Pricing = () => (
+  <div className="flex min-h-screen flex-col">
+    <Header />
+    <main id="main-content" tabIndex={-1} className="product-page flex-1" data-product-page="pricing">
+      <header className="product-masthead">
+        <div className="site-container product-masthead-inner">
+          <div>
+            <p className="page-eyebrow">Pricing</p>
+            <h1 className="product-title">One edition. Full access.</h1>
+            <p className="product-description">
+              GetReport is free and open source for personal and enterprise use. Run a data audit, review the proposed fixes, and export your report without creating an account.
             </p>
+            <a href="#included" className="editorial-link mt-4">See what’s included <ArrowDown aria-hidden="true" /></a>
           </div>
-        </div>
 
-        {/* Section 1: Hero Offering Card */}
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 max-w-4xl">
-          <Card className="border border-stone-300/80 bg-[#FAF8F5] dark:border-white/15 dark:bg-[#0c0d12]/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-md dark:shadow-2xl relative overflow-hidden space-y-6">
-            
-            {/* Top Row: Tier Name & Price */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-300/80 dark:border-white/10 pb-6">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2.5">
-                  <Badge className="bg-[#800000] text-white dark:bg-white dark:text-black text-[10px] font-sans font-bold uppercase tracking-[0.15em] px-3 py-0.5 rounded-md">
-                    COMMUNITY & ENTERPRISE
-                  </Badge>
-                  <span className="text-xs font-sans text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full font-semibold">
-                    Active Release
-                  </span>
-                </div>
-                <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-                  GetReport Open Edition
-                </h2>
-                <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400 font-sans">
-                  Run in-memory dataset audits without creating an account.
-                </p>
-              </div>
-
-              <div className="flex flex-col items-start sm:items-end shrink-0">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-4xl sm:text-5xl font-sans font-black text-stone-900 dark:text-white tracking-tight tabular-nums">$0</span>
-                  <span className="text-xs text-emerald-700 dark:text-emerald-400 font-sans font-bold uppercase tracking-[0.15em]">FREE FOREVER</span>
-                </div>
-                <span className="text-[10px] text-stone-500 dark:text-zinc-400 font-sans uppercase tracking-wider mt-0.5">Apache 2.0 / Open Source</span>
-              </div>
-            </div>
-
-            {/* Core Feature Bullet Grid */}
-            <div className="space-y-3">
-              <span className="text-xs font-sans uppercase tracking-[0.15em] text-stone-800 dark:text-zinc-300 font-bold block">
-                Everything included:
-              </span>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm font-sans">
-                {[
-                  "Polars zero-copy streaming ingestion",
-                  "A-F Column Confidence Scoring (4 dimensions)",
-                  "Interactive Issue Ledger with 1-click approvals",
-                  "Multi-dataset relational joins (up to 5 datasets)",
-                  "Executive PDF report downloads",
-                  "VIF multicollinearity & conceptual drift checks",
-                  "Ephemeral RAG AI Companion for dataset Q&A",
-                  "100% in-memory RAM execution (zero disk writes)"
-                ].map((feat, fIdx) => (
-                  <div key={fIdx} className="flex items-start gap-2.5 p-3 rounded-xl bg-stone-100/90 border border-stone-200 text-stone-800 dark:bg-white/[0.03] dark:border-white/5 dark:text-zinc-200">
-                    <Check className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
-                    <span className="leading-snug">{feat}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Launch CTA Bar */}
-            <div className="pt-2 flex items-center">
-              <Link to="/workspace" className="w-full">
-                <Button size="lg" className="w-full h-11 rounded-xl bg-[#800000] text-white hover:bg-[#6b0000] dark:bg-white dark:text-black dark:hover:bg-zinc-200 font-sans font-semibold text-sm shadow-md transition-all active:scale-[0.99] cursor-pointer">
-                  <span>Launch Free Audit Workspace</span>
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-              </Link>
-            </div>
-
-          </Card>
-        </div>
-
-        {/* Section 2: 4-Category Capability Bento Grid */}
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 max-w-6xl space-y-8">
-          <div className="text-center max-w-2xl mx-auto space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-              Platform capabilities & architecture
-            </h2>
-            <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400 font-sans leading-relaxed">
-              Every single algorithm, metric, and data engine component included in GetReport Open Edition.
+          <aside className="product-surface product-edition p-5 sm:p-7" aria-labelledby="edition">
+            <h2 className="font-semibold" id="edition">GetReport Open Edition</h2>
+            <p className="mt-3 flex flex-wrap items-baseline gap-x-3">
+              <strong className="text-5xl font-bold tracking-tight tabular-nums">$0</strong>
+              <span className="text-sm text-muted-foreground">Free forever</span>
             </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6">
-            {matrixCategories.map((cat, cIdx) => {
-              const icons = [FileSpreadsheet, SlidersHorizontal, BarChart3, FileText];
-              const CategoryIcon = icons[cIdx % icons.length];
-              return (
-                <Card key={cat.category} className="border border-stone-200/90 bg-[#FAF8F5] dark:border-white/10 dark:bg-[#0c0d12]/80 backdrop-blur-md rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between">
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between border-b border-stone-200 dark:border-white/10 pb-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="h-8 w-8 rounded-lg bg-stone-200 text-stone-800 border border-stone-300 dark:bg-white/[0.06] dark:text-white dark:border-white/10 flex items-center justify-center font-bold">
-                          <CategoryIcon className="h-4 w-4" />
-                        </div>
-                        <h3 className="font-sans font-bold text-sm sm:text-base text-stone-900 dark:text-white tracking-tight">
-                          {cat.category}
-                        </h3>
-                      </div>
-                      <Badge variant="outline" className="text-[10px] font-sans font-semibold uppercase tracking-wider bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">
-                        Unlocked
-                      </Badge>
-                    </div>
-
-                    <div className="space-y-3">
-                      {cat.items.map((item, iIdx) => (
-                        <div key={iIdx} className="flex items-start gap-2.5">
-                          <div className="h-4 w-4 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5 border border-emerald-300 dark:border-emerald-500/20">
-                            <Check className="h-3 w-3" />
-                          </div>
-                          <div className="space-y-0.5">
-                            <span className="font-sans font-semibold text-xs sm:text-sm text-stone-900 dark:text-zinc-200 block">
-                              {item.name}
-                            </span>
-                            <p className="text-[11px] text-stone-600 dark:text-zinc-400 font-sans leading-relaxed">
-                              {item.description}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
+            <p className="my-4 border-t pt-4 text-sm text-muted-foreground">Apache 2.0. No credit card required.</p>
+            <Button asChild size="lg" className="w-full">
+              <Link to="/workspace">Start Analyzing <ArrowRight aria-hidden="true" /></Link>
+            </Button>
+          </aside>
         </div>
+      </header>
 
-        {/* Section 3: Interactive FAQ Accordion */}
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 max-w-4xl space-y-6">
-          <div className="text-center max-w-2xl mx-auto space-y-1.5">
-            <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-              Everything you need to know
-            </h2>
-          </div>
-
-          <div className="space-y-2.5">
-            {faqs.map((faq, fIdx) => {
-              const isOpen = openFaqIndex === fIdx;
-              return (
-                <Card 
-                  key={fIdx}
-                  className={`border transition-all duration-200 rounded-xl overflow-hidden ${
-                    isOpen ? "border-stone-300 bg-[#EDE8DE] dark:border-white/20 dark:bg-[#12141c]/90 shadow-md" : "border-stone-200 bg-[#FAF8F5] hover:bg-[#F3EFE6] dark:border-white/10 dark:bg-[#0c0d12]/70 dark:hover:bg-[#0c0d12]"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleFaq(fIdx)}
-                    className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left cursor-pointer bg-transparent border-0 select-none"
-                  >
-                    <span className="font-sans font-semibold text-xs sm:text-sm text-stone-900 dark:text-zinc-100">
-                      {faq.question}
+      <section className="site-container product-section product-split" id="included" aria-labelledby="included-title">
+        <div>
+          <h2 className="section-title" id="included-title">What’s included</h2>
+          <p className="product-description mt-3 text-sm">Review the capabilities available in the Open Edition, from importing files to exporting the audit.</p>
+          <Link to="/features" className="editorial-link mt-3">Explore the features <ArrowRight aria-hidden="true" /></Link>
+        </div>
+        <div>
+          {matrixCategories.map(({ category, items }) => (
+            <section className="product-surface mb-3 p-4 sm:p-5" key={category}>
+              <h3 className="mb-2 text-base font-bold">{category}</h3>
+              <ul className="divide-y">
+                {items.map(({ name, description, included }) => (
+                  <li key={name} className="grid gap-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-3">
+                    <span className="flex gap-2 text-sm font-semibold">
+                      {included && <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />}
+                      {name}
                     </span>
-                    {isOpen ? (
-                      <ChevronUp className="h-4 w-4 text-stone-900 dark:text-white shrink-0 transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4 text-stone-500 dark:text-zinc-400 shrink-0 transition-transform" />
-                    )}
-                  </button>
-
-                  {isOpen && (
-                    <div className="px-5 pb-4 text-xs sm:text-sm text-stone-600 dark:text-zinc-400 font-sans leading-relaxed border-t border-stone-200 dark:border-white/5 pt-3 animate-in slide-in-from-top-1 duration-200">
-                      {faq.answer}
-                    </div>
-                  )}
-                </Card>
-              );
-            })}
-          </div>
+                    <p className="pl-6 text-sm leading-relaxed text-muted-foreground sm:pl-0">{description}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
+      </section>
 
-        {/* Section 4: Bottom Conversion Bar */}
-        <div className="border-t border-stone-300/80 bg-[#FAF8F5]/50 backdrop-blur-xs dark:border-white/10 dark:bg-[#0c0d12]/40 py-10 sm:py-14">
-          <div className="container mx-auto px-4 text-center space-y-4 max-w-3xl">
-            <h2 className="text-xl sm:text-2xl font-sans font-bold text-stone-900 dark:text-white tracking-tight">
-              Start auditing datasets in seconds
-            </h2>
-            <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400 font-sans max-w-lg mx-auto">
-              Drop your spreadsheet or Parquet file. No registration required.
-            </p>
-            <div className="pt-1 flex flex-wrap items-center justify-center gap-3">
-              <Link to="/workspace">
-                <Button size="lg" className="h-11 px-7 rounded-xl bg-[#800000] text-white hover:bg-[#6b0000] dark:bg-white dark:text-black dark:hover:bg-zinc-200 font-sans font-semibold text-sm shadow-md transition-all active:scale-[0.99] cursor-pointer">
-                  <span>Launch Workspace</span>
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
-
-      </main>
-
-      <Footer />
-    </div>
-  );
-};
+      <div className="product-band">
+        <ProductFaq id="pricing-faq" questions={faqs} />
+      </div>
+      <CtaBanner />
+    </main>
+    <Footer />
+  </div>
+);
 
 export default Pricing;

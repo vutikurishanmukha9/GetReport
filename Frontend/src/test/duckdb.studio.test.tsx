@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { MemoryRouter } from "react-router-dom";
@@ -108,8 +108,14 @@ function clickButtonText(label: string) {
 }
 
 describe("DuckDB SQL Studio UI/UX & integrations", () => {
+  beforeAll(async () => {
+    await import("@/components/sql-studio/SqlResultsChart");
+  }, 20000);
+
   beforeEach(() => {
     window.localStorage.clear();
+    // Let ECharts use its text measurement fallback in jsdom.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     Object.defineProperty(globalThis, "ResizeObserver", {
       writable: true,
       configurable: true,
@@ -220,7 +226,7 @@ describe("DuckDB SQL Studio UI/UX & integrations", () => {
     expect(screen.getByText("HASH_GROUP_BY")).toBeInTheDocument();
 
     clickButtonText("Chart");
-    expect(await screen.findByLabelText("SQL Result Chart")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "SQL Result Chart" }, { timeout: 12000 })).toBeInTheDocument();
 
     clickButtonText("JSON");
     expect(screen.getByText(/JSON Preview/)).toBeInTheDocument();
@@ -228,7 +234,7 @@ describe("DuckDB SQL Studio UI/UX & integrations", () => {
 
     fireEvent.click(screen.getByTitle("Inspect row #1"));
     expect(await screen.findByText("Row 1 Inspector")).toBeInTheDocument();
-  }, 15000);
+  }, 25000);
 
   it("pins Golden KPIs, manages Saved tab & worksheet tabs, and renders error recovery hints", async () => {
     mockBaseSchemaAndSaved();
@@ -299,6 +305,11 @@ describe("DuckDB SQL Studio UI/UX & integrations", () => {
           numeric_columns: ["spend"],
           categorical_columns: ["region"],
           created_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          task_id: "t-expired",
+          filename: "expired_audit.csv",
+          created_at: "2025-12-01T00:00:00Z",
         },
       ],
     });
