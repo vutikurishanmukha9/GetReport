@@ -1,0 +1,20 @@
+backend:
+  - changed-files:
+      - any-glob-to-any-file: 'Backend/**'
+
+frontend:
+  - changed-files:
+      - any-glob-to-any-file: 'Frontend/**'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+          - '.dockerignore'
+          - 'Backend/Dockerfile'
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'README.md'
+          - 'docs/**'
