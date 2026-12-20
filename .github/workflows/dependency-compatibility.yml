@@ -1,0 +1,56 @@
+name: Backend dependency compatibility
+
+on:
+  schedule:
+    - cron: '30 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests with current dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Backend
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: .
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      POLARS_MAX_THREADS: '4'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Resolve the latest compatible dependencies
+        run: |
+          uv venv "$RUNNER_TEMP/getreport-compat"
+          source "$RUNNER_TEMP/getreport-compat/bin/activate"
+          uv pip install -r requirements.txt -r requirements-dev.txt
+          uv pip freeze > "$RUNNER_TEMP/getreport-dependencies.txt"
+
+      - name: Run backend tests and golden snapshots
+        run: |
+          "$RUNNER_TEMP/getreport-compat/bin/python" -m pytest tests/ -q --tb=short \
+            --junitxml="$RUNNER_TEMP/getreport-compatibility.xml"
+
+      - name: Save dependency versions and test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-dependency-compatibility
+          path: |
+            ${{ runner.temp }}/getreport-dependencies.txt
+            ${{ runner.temp }}/getreport-compatibility.xml
+          if-no-files-found: warn
+          retention-days: 14
