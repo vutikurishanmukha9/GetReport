@@ -46,7 +46,7 @@ jobs:
 
       - name: Save dependency versions and test results
         if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-dependency-compatibility
           path: |
