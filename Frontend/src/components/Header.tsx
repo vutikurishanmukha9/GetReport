@@ -46,8 +46,10 @@ export function Header({ onReset, showReset = false, variant = "default" }: Head
   const { pathname } = useLocation();
   const inApp =
     pathname === "/workspace" || pathname === "/analytics" || pathname === "/dashboard";
+  const isHome = variant === "home" && !inApp;
   const [open, setOpen] = useState(false);
   const [isStuck, setIsStuck] = useState(false);
+  const [isScrollHidden, setIsScrollHidden] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -69,6 +71,35 @@ export function Header({ onReset, showReset = false, variant = "default" }: Head
     return () => observer.disconnect();
   }, [inApp]);
 
+  useEffect(() => {
+    if (!isHome) return;
+
+    const topRevealZone = 48;
+    const hideDistance = 20;
+    const revealDistance = 6;
+    let hidden = false;
+    let scrollEdge = Math.max(0, window.scrollY);
+    setIsScrollHidden(false);
+
+    const updateVisibility = () => {
+      const scrollY = Math.max(0, window.scrollY);
+      const nextHidden = scrollY > topRevealZone && (
+        hidden ? scrollEdge - scrollY < revealDistance : scrollY - scrollEdge >= hideDistance
+      );
+
+      if (nextHidden !== hidden) {
+        hidden = nextHidden;
+        scrollEdge = scrollY;
+        setIsScrollHidden(hidden);
+      } else {
+        scrollEdge = hidden ? Math.max(scrollEdge, scrollY) : Math.min(scrollEdge, scrollY);
+      }
+    };
+
+    window.addEventListener("scroll", updateVisibility, { passive: true });
+    return () => window.removeEventListener("scroll", updateVisibility);
+  }, [isHome]);
+
   const desktopLinks = inApp ? appLinks : productLinks;
   const mobileGroups = inApp ? workspaceMenuGroups : publicMenuGroups;
 
@@ -76,7 +107,8 @@ export function Header({ onReset, showReset = false, variant = "default" }: Head
     <>
       {!inApp && <div ref={sentinelRef} className="site-header-sentinel" aria-hidden="true" />}
       <header
-        className={`site-header site-header--floating${inApp ? " site-header--static" : isStuck ? " is-stuck" : ""}`}
+        className={`site-header site-header--floating${isHome ? " site-header--home" : ""}${inApp ? " site-header--static" : isStuck ? " is-stuck" : ""}`}
+        data-scroll-hidden={isHome && isScrollHidden && !open ? true : undefined}
       >
         <a className="skip-link" href="#main-content">
           Skip to content

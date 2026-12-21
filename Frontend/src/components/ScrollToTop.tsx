@@ -1,12 +1,17 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
+import { focusContent } from "@/lib/focus-content";
 
 export function ScrollToTop() {
   const { pathname, hash } = useLocation();
+  const previousPath = useRef(pathname);
 
   useLayoutEffect(() => {
+    const changedPage = previousPath.current !== pathname;
+    previousPath.current = pathname;
     if (!hash) {
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      if (changedPage) focusContent(document.getElementById("main-content"), false);
       return;
     }
 
@@ -16,7 +21,9 @@ export function ScrollToTop() {
     } catch {
       // An incomplete URL escape can still be a literal element ID.
     }
-    document.getElementById(target)?.scrollIntoView();
+    const anchor = document.getElementById(target);
+    if (anchor) focusContent(anchor);
+    else if (changedPage) focusContent(document.getElementById("main-content"));
   }, [pathname, hash]);
 
   return null;

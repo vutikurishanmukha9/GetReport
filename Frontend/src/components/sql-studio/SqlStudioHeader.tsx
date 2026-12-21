@@ -49,11 +49,11 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
 }) => {
   return (
     <div className="px-4 sm:px-6 py-4 border-b border-border bg-secondary flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-      <div className="flex items-start sm:items-center gap-3">
+      <div className="flex min-w-0 items-start gap-3 sm:items-center">
         <div className="h-10 w-10 rounded-xl bg-brand/10 border border-brand/25 dark:bg-success/10 dark:border-success/40 flex items-center justify-center shrink-0">
           <Terminal className="h-5 w-5 text-brand dark:text-success" />
         </div>
-        <div className="space-y-0.5">
+        <div className="min-w-0 space-y-0.5 break-words">
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className="text-base sm:text-lg font-display font-bold tracking-tight text-foreground">
               DuckDB SQL Studio
@@ -76,7 +76,7 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
 
       <div className="flex items-center gap-2 flex-wrap">
         {allowDatasetSwitching && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
             <Select
               value={selectedTaskId || undefined}
               disabled={loadingDatasets || availableDatasets.length === 0}
@@ -85,7 +85,7 @@ export const SqlStudioHeader: React.FC<SqlStudioHeaderProps> = ({
               <SelectTrigger
                 id="duckdb-dataset-select"
                 aria-label="Active dataset"
-                className="h-8 max-w-[240px] rounded-[7px] border-border bg-card px-2.5 text-xs font-mono text-foreground"
+                className="min-h-11 w-full min-w-0 rounded-[7px] border-border bg-card px-2.5 font-mono text-xs text-foreground sm:min-h-8 sm:max-w-[240px]"
               >
                 <SelectValue
                   placeholder={

@@ -160,7 +160,7 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
           <div className="h-9 w-9 rounded-xl bg-secondary border border-border flex items-center justify-center text-foreground shrink-0">
             <Sliders className="h-4 w-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-semibold tracking-tight text-foreground truncate">
                 Interactive Visual Analytics
@@ -186,9 +186,9 @@ export const SupersetExploreStudio: React.FC<SupersetExploreStudioProps> = (prop
                   </select>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 font-mono">
-                  <Database className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="text-foreground font-medium">{displayName}</span>
+                <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono">
+                  <Database className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 break-words font-medium text-foreground">{displayName}</span>
                   {activeRowsCount !== undefined && activeRowsCount !== null && (
                     <span>• {Number.isFinite(activeRowsCount) ? activeRowsCount.toLocaleString() : activeRowsCount} rows</span>
                   )}

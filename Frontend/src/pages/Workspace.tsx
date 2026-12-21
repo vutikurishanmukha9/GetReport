@@ -1,4 +1,4 @@
-import { useState, Suspense, useCallback, useEffect } from "react";
+import { useState, Suspense, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FileUpload } from "@/components/FileUpload";
 import { AuditBatchPanel } from "@/components/AuditBatchPanel";
@@ -6,12 +6,14 @@ import { DataPreview } from "@/components/DataPreview";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import type { ApiResponse } from "@/types/api";
-import { api, type AuditBatch } from "@/services/api";
+import { api, ApiResponseError, type AuditBatch } from "@/services/api";
 import { ChatInterface } from "@/components/ChatInterface";
 import { Loader2 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { focusContent } from "@/lib/focus-content";
+import { isAuditResult } from "@/types/audit-status";
 import "@/styles/workspace.css";
 
 // Lazy-load heavy ReportGeneration component with deployment auto-recovery
@@ -111,7 +113,6 @@ function WorkspaceReportSection({
 
 export const Workspace = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { toast } = useToast();
   const sampleParam = searchParams.get("sample") || undefined;
   const urlTaskId = searchParams.get("taskId") || undefined;
   const batchId = searchParams.get("batchId");
@@ -122,68 +123,67 @@ export const Workspace = () => {
   const [requestedAudit, setRequestedAudit] = useState<{ taskId: string; revision: number } | null>(null);
   const [failedBatchFiles, setFailedBatchFiles] = useState<AuditBatch["tasks"]>([]);
   const [isHydratingTask, setIsHydratingTask] = useState<boolean>(Boolean(urlTaskId));
+  const [restoreError, setRestoreError] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const mainContent = useRef<HTMLElement>(null);
+  const previousStep = useRef<AppStep>("upload");
   const [requestedTab, setRequestedTab] = useState<{ tab: string; nonce: number } | null>(() =>
     initialTabParam ? { tab: initialTabParam, nonce: 1 } : null,
   );
   const [requestedSql, setRequestedSql] = useState<{ sql: string; nonce: number } | null>(null);
 
-  // Scroll to top on every workspace step transition (upload -> preview -> generating -> complete)
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
+    focusContent(mainContent.current?.querySelector("h1") ?? mainContent.current, false);
   }, [step]);
 
   // Restore completed workspace state on page refresh or ?taskId= deep-link
   useEffect(() => {
-    if (!urlTaskId || apiData) {
+    if (!urlTaskId) {
+      setRestoreError(null);
+      setIsHydratingTask(false);
+      return;
+    }
+    if ((apiData && urlTaskId === taskId) || requestedAudit?.taskId === urlTaskId) {
       setIsHydratingTask(false);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     setIsHydratingTask(true);
-    api.getTaskStatus(urlTaskId)
+    setRestoreError(null);
+    api.getTaskStatus(urlTaskId, controller.signal)
       .then((res) => {
-        if (cancelled) return;
-        const resultPayload = res.result;
-        if (
-          res.status?.toUpperCase() === "COMPLETED" &&
-          resultPayload instanceof Object &&
-          "analysis" in resultPayload &&
-          "info" in resultPayload
-        ) {
-          // SAFETY: structural check verifies resultPayload is ApiResponse
-          const restored = resultPayload as ApiResponse;
-          setApiData(restored);
+        if (controller.signal.aborted || res.task_id !== urlTaskId) return;
+        if (res.status === "COMPLETED" && isAuditResult(res.result)) {
+          setApiData(res.result);
           setTaskId(urlTaskId);
           setStep(res.report_download_url ? "complete" : "preview");
+        } else if (res.status === "FAILED") {
+          setRestoreError({ message: res.error || "This audit failed. You can start a new audit.", canRetry: false });
         } else {
-          setIsHydratingTask(false);
+          setApiData(null);
+          setTaskId(null);
+          setStep("upload");
+          setRequestedAudit(previous => ({ taskId: urlTaskId, revision: (previous?.revision ?? 0) + 1 }));
         }
       })
-      .catch(() => {
-        if (cancelled) return;
-        toast({
-          title: "Session Not Restored",
-          description: "The previous workspace session could not be restored from ephemeral storage.",
-          variant: "destructive",
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const unavailable = error instanceof ApiResponseError && [401, 403, 404, 410].includes(error.status);
+        setRestoreError({
+          message: unavailable ? "This audit session is unavailable. You can start a new audit." : "The audit session could not be loaded. Check your connection and retry.",
+          canRetry: !unavailable,
         });
-        setSearchParams(current => {
-          const next = new URLSearchParams(current);
-          next.delete("taskId");
-          return next;
-        }, { replace: true });
-        setTaskId(null);
       })
       .finally(() => {
-        if (!cancelled) setIsHydratingTask(false);
+        if (!controller.signal.aborted) setIsHydratingTask(false);
       });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [urlTaskId, apiData, setSearchParams, toast]);
+    return () => controller.abort();
+  }, [urlTaskId, taskId, apiData, requestedAudit?.taskId, restoreAttempt]);
 
   const handleFileUploaded = useCallback((data: ApiResponse, newTaskId: string) => {
     setApiData(data);
@@ -205,6 +205,7 @@ export const Workspace = () => {
     setApiData(null);
     setTaskId(null);
     setRequestedAudit(null);
+    setRestoreError(null);
     setSearchParams(batchId ? { batchId } : {}, { replace: true });
   }, [batchId, setSearchParams]);
 
@@ -218,6 +219,7 @@ export const Workspace = () => {
     setApiData(null);
     setTaskId(null);
     setIsHydratingTask(false);
+    setRestoreError(null);
     setStep("upload");
     setRequestedAudit(previous => ({ taskId: id, revision: (previous?.revision ?? 0) + 1 }));
     setSearchParams(batchId ? { batchId } : {}, { replace: true });
@@ -232,12 +234,15 @@ export const Workspace = () => {
     }, { replace: true });
   };
 
+  const switchingAudit = Boolean(urlTaskId && apiData && taskId !== urlTaskId);
+  const showAudit = !isHydratingTask && !restoreError && !switchingAudit;
+
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground relative">
       <Header onReset={handleReset} showReset={step !== "upload"} />
 
-      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10">
-        {(step === "generating" || isHydratingTask) && <h1 className="sr-only">Dataset audit</h1>}
+      <main id="main-content" ref={mainContent} tabIndex={-1} className="flex-1 relative z-10">
+        {step === "generating" && showAudit && <h1 className="sr-only">Generating the dataset report</h1>}
         {batchId && <AuditBatchPanel
           key={batchId}
           batchId={batchId}
@@ -246,16 +251,27 @@ export const Workspace = () => {
           onOpenTask={openBatchAudit}
           onClose={hideBatch}
         />}
-        {isHydratingTask && !apiData && (
-          <div className="flex flex-col items-center justify-center p-16 space-y-4">
-            <Loader2 className="h-8 w-8 text-primary animate-spin" />
+        {!restoreError && (isHydratingTask || switchingAudit) && (
+          <div role="status" className="flex flex-col items-center justify-center p-6 sm:p-16 space-y-4">
+            <Loader2 className="h-8 w-8 text-primary motion-safe:animate-spin" aria-hidden="true" />
             <span className="text-xs font-mono text-muted-foreground uppercase tracking-widest">
               Restoring dataset session...
             </span>
           </div>
         )}
 
-        {step === "upload" && !isHydratingTask && (
+        {restoreError && (
+          <div className="site-container py-6">
+            <h1 className="text-xl font-semibold">Audit session unavailable</h1>
+            <p role="alert" className="mt-2 text-sm text-muted-foreground">{restoreError.message}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {restoreError.canRetry && <Button onClick={() => setRestoreAttempt(attempt => attempt + 1)}>Retry session</Button>}
+              <Button variant="outline" onClick={handleReset}>Start a new audit</Button>
+            </div>
+          </div>
+        )}
+
+        {step === "upload" && showAudit && (
           <WorkspaceUploadSection
             onFileUploaded={handleFileUploaded}
             sampleParam={sampleParam}
@@ -264,7 +280,7 @@ export const Workspace = () => {
           />
         )}
 
-        {step === "preview" && apiData && (
+        {showAudit && step === "preview" && apiData && (
           <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 lg:py-12">
             <DataPreview
               info={apiData.info}
@@ -276,7 +292,7 @@ export const Workspace = () => {
           </div>
         )}
 
-        {(step === "generating" || step === "complete") && apiData && (
+        {showAudit && (step === "generating" || step === "complete") && apiData && (
           <WorkspaceReportSection
             step={step}
             taskId={taskId}
@@ -289,7 +305,6 @@ export const Workspace = () => {
               const nonce = Date.now();
               setRequestedTab({ tab: "sql", nonce });
               setRequestedSql({ sql, nonce });
-              window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           />
         )}
