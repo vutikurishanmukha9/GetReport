@@ -1,50 +1,50 @@
 # Core API
-fastapi>=0.110.0
-uvicorn[standard]>=0.29.0
-granian>=1.6.0
-python-multipart>=0.0.9
-pydantic-settings>=2.2.1
-httpx>=0.27.0
+fastapi>=0.168.1
+uvicorn[standard]>=0.58.0
+granian>=2.8.10
+python-multipart>=0.0.35
+pydantic-settings>=2.16.4
+httpx>=0.29.0
 
 # Database, Async Queues & Snowflake
 arq>=0.26.1
 redis>=5.0.3
-psycopg2-binary>=2.9.9
+psycopg2-binary>=2.9.13
 asyncpg
 aiosqlite
 snowflake-connector-python>=3.7.0
 cryptography>=42.0.0
-sqlglot>=23.0.0
+sqlglot>=30.40.0
 
 # Data Processing
 polars>=1.2.1
 duckdb>=1.0.0
 pyarrow>=14.0.0
 pandas>=2.2.0
-fastexcel>=0.10.0
+fastexcel>=0.22.0
 openpyxl>=3.1.2
 xlsxwriter>=3.2.0
 numpy>=1.26.4
 scikit-learn>=1.4.0
 scipy>=1.12.0
-networkx>=3.0
+networkx>=3.7
 
 
 # Visualization (Required for PDF Charts)
-matplotlib>=3.8.3
+matplotlib>=3.11.2
 
 # PDF Generation (Ultra-Fast Typst Engine & ReportLab Fallback)
-typst>=0.15.0
+typst>=0.15.2
 jinja2>=3.1.3
 reportlab>=4.1.0
 
 # AI & Rate Limiting
-google-antigravity>=0.1.15
+google-antigravity>=0.1.24
 google-genai>=1.0.0
 openai>=1.14.0
-slowapi>=0.1.9
+slowapi>=0.1.10
 
 # Utilities
-python-dotenv>=1.0.1
-boto3>=1.34.0
+python-dotenv>=1.2.4
+boto3>=1.45.2
 psutil>=5.9.8
