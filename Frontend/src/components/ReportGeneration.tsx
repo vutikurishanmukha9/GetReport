@@ -1,4 +1,4 @@
-import { useMemo, useState, lazy, Suspense } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import {
   Activity,
   BarChart3,
@@ -21,6 +21,7 @@ import type {
   InsightResult,
 } from "@/types/api";
 import { useToast } from "@/hooks/use-toast";
+import { focusContent } from "@/lib/focus-content";
 import type { HiPlotDimension, HiPlotPayload } from "./HiPlotParallelCoordinates";
 import { SupersetExploreStudio } from "./SupersetExploreStudio";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -153,6 +154,11 @@ export const ReportGeneration = ({
     setTabSelection({ nonce: requestedTab?.nonce, tab: nextTab });
   };
 
+  const sqlTab = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (requestedSql) focusContent(sqlTab.current);
+  }, [requestedSql]);
+
   const hiplotPayload = useMemo<HiPlotPayload | null>(() => {
     if (pdfFlow.remoteHiplotPayload && pdfFlow.remoteHiplotPayload.dimensions.length >= 2) {
       return pdfFlow.remoteHiplotPayload;
@@ -216,7 +222,7 @@ export const ReportGeneration = ({
             <span>Statistical Audit</span>
           </TabsTrigger>
 
-          <TabsTrigger value="sql" className={MAIN_TAB_TRIGGER_CLASS}>
+          <TabsTrigger ref={sqlTab} value="sql" className={MAIN_TAB_TRIGGER_CLASS}>
             <Terminal className="h-3.5 w-3.5 shrink-0" />
             <span>DuckDB SQL Studio</span>
           </TabsTrigger>

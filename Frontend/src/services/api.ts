@@ -4,8 +4,6 @@ import type {
     ExportFormat,
     RecentDatasetItem,
     GoldenQueryItem,
-    ApiResponse,
-    InspectionResult,
     CleaningRulesMap,
     DataRow,
     PrimitiveValue,
@@ -19,6 +17,8 @@ import type {
     SnowflakePreviewResponse,
     SnowflakeImportResponse,
 } from "@/types/api";
+import { parseAuditStatus, type StatusResponse } from "@/types/audit-status";
+export type { StatusResponse } from "@/types/audit-status";
 
 function normalizeApiBaseUrl(rawUrl?: string): string {
     const isProd = import.meta.env.PROD || ("window" in globalThis && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1");
@@ -35,18 +35,6 @@ const REQUEST_TIMEOUT_MS = 45_000;
 
 // ─── Response Types ─────────────────────────────────────────────────────────
 
-export type JobTaskResult = ApiResponse | InspectionResult | { message?: string; stage?: string };
-
-export interface StatusResponse {
-    task_id: string;
-    status: string;
-    progress: number;
-    message: string;
-    result?: JobTaskResult | null;
-    error?: string | null;
-    report_download_url?: string | null;
-}
-
 export interface AuditBatch {
     batch_id: string;
     task_ids: string[];
@@ -55,7 +43,7 @@ export interface AuditBatch {
 
 export interface AuditBatchStatus {
     batch_id: string;
-    tasks: (Omit<StatusResponse, "result" | "report_download_url"> & { filename: string })[];
+    tasks: (Omit<StatusResponse, "status" | "result" | "report_download_url"> & { filename: string; status: string })[];
 }
 
 export interface JoinRelationship {
@@ -125,6 +113,12 @@ export interface ChatStreamMetadata {
 
 // ─── Client ─────────────────────────────────────────────────────────────────
 
+export class ApiResponseError extends Error {
+    constructor(message: string, readonly status: number) {
+        super(message);
+    }
+}
+
 function getAuthHeaders(extraHeaders: HeadersInit = {}): Headers {
     const headers = new Headers(extraHeaders);
     const apiKey = import.meta.env.VITE_API_KEY;
@@ -154,10 +148,28 @@ async function fetchClient<T>(endpoint: string, options: RequestInit = {}): Prom
         }
     }
 
-    let response: Response;
     try {
-        response = await fetch(url, { ...options, headers, signal: controller.signal });
+        const response = await fetch(url, { ...options, headers, signal: controller.signal });
+        if (!response.ok) {
+            let errorMessage = `HTTP Error ${response.status}`;
+            try {
+                if (response.headers.get("content-type")?.includes("application/json")) {
+                    const data = await response.json();
+                    const message = data?.detail || data?.error || data?.message;
+                    if (typeof message === "string") errorMessage = message;
+                } else {
+                    const message = await response.text();
+                    errorMessage = message && message.length < 200 ? message : response.statusText || errorMessage;
+                }
+            } catch {
+                if (controller.signal.aborted) controller.signal.throwIfAborted();
+                errorMessage = response.statusText || errorMessage;
+            }
+            throw new ApiResponseError(errorMessage, response.status);
+        }
+        return await response.json();
     } catch (error) {
+        if (error instanceof ApiResponseError || error instanceof SyntaxError) throw error;
         if (error instanceof DOMException && error.name === "AbortError") {
             if (callerSignal?.aborted) {
                 throw error;
@@ -172,32 +184,6 @@ async function fetchClient<T>(endpoint: string, options: RequestInit = {}): Prom
         }
     }
 
-    if (!response.ok) {
-        let errorMessage = `HTTP Error ${response.status}`;
-        const contentType = response.headers.get("content-type");
-        if (contentType && contentType.indexOf("application/json") !== -1) {
-            try {
-                const errorData = await response.json();
-                errorMessage = errorData.detail || errorData.error || errorData.message || errorMessage;
-            } catch {
-                errorMessage = response.statusText || errorMessage;
-            }
-        } else {
-            try {
-                const text = await response.text();
-                if (text && text.length < 200) {
-                    errorMessage = text;
-                } else {
-                    errorMessage = response.statusText || errorMessage;
-                }
-            } catch {
-                errorMessage = response.statusText || errorMessage;
-            }
-        }
-        throw new Error(errorMessage);
-    }
-
-    return response.json();
 }
 
 function datasetForm(files: File[], relationships?: JoinRelationship[]): FormData {
@@ -267,8 +253,11 @@ export const api = {
         return response.json();
     },
 
-    getTaskStatus: async (taskId: string): Promise<StatusResponse> => {
-        return fetchClient<StatusResponse>(`/status/${taskId}`);
+    getTaskStatus: async (taskId: string, signal?: AbortSignal): Promise<StatusResponse> => {
+        const response = await fetchClient<unknown>(`/status/${encodeURIComponent(taskId)}`, { signal });
+        const status = parseAuditStatus(response, taskId);
+        if (!status) throw new Error("The audit service returned an invalid status update.");
+        return status;
     },
 
     /**
@@ -751,7 +740,7 @@ export const api = {
             onProgress?: (data: StatusResponse) => void;
             onWaitingForUser?: (data: StatusResponse) => void;
             onComplete?: (data: StatusResponse) => void;
-            onError?: (error: any) => void;
+            onError?: (error: unknown) => void;
         }
     ): (() => void) => {
         let eventSource: EventSource | null = null;
@@ -761,22 +750,17 @@ export const api = {
             if (isClosed) return;
             eventSource = new EventSource(url);
 
-            const handleData = (event: MessageEvent, callback?: (data: StatusResponse) => void) => {
+            const readStatus = (event: MessageEvent): StatusResponse | null => {
                 try {
-                    const parsed = JSON.parse(event.data);
-                    const statusResponse: StatusResponse = {
-                        task_id: taskId,
-                        status: parsed.status || "PROCESSING",
-                        progress: parsed.progress ?? 0,
-                        message: parsed.message || "",
-                        result: parsed.result || null,
-                        error: parsed.error || null,
-                        report_download_url: parsed.report_download_url || null,
-                    };
-                    if (callback) callback(statusResponse);
-                } catch (err) {
-                    console.warn("Failed to parse SSE payload:", err, event.data);
+                    return parseAuditStatus(JSON.parse(event.data), taskId, true);
+                } catch {
+                    return null;
                 }
+            };
+            const handleData = (event: MessageEvent, callback?: (data: StatusResponse) => void) => {
+                if (isClosed) return;
+                const status = readStatus(event);
+                if (status) callback?.(status);
             };
 
             // SAFETY: EventSource event handler callback parameter for custom events delivers a MessageEvent
@@ -791,10 +775,12 @@ export const api = {
             eventSource.addEventListener("error", (e) => {
                 // SAFETY: EventSource error event may encapsulate an underlying server-sent MessageEvent
                 const msgEvent = e as MessageEvent;
-                if (msgEvent.data) {
-                    handleData(msgEvent, callbacks.onError);
-                } else if (callbacks.onError) {
-                    callbacks.onError(e);
+                if (isClosed) return;
+                const status = msgEvent.data ? readStatus(msgEvent) : null;
+                if (status?.status === "FAILED") {
+                    callbacks.onComplete?.(status);
+                } else {
+                    callbacks.onError?.(e);
                 }
             });
 
@@ -844,7 +830,7 @@ export const api = {
         taskId: string,
         callbacks: {
             onOpen?: () => void;
-            onMessage?: (data: StatusResponse | { type: string; message?: string }) => void;
+            onMessage?: (data: StatusResponse) => void;
             onError?: (error: Event) => void;
             onClose?: () => void;
         }
@@ -880,7 +866,8 @@ export const api = {
                         }
                         return;
                     }
-                    callbacks.onMessage?.(data);
+                    const status = parseAuditStatus(data, taskId);
+                    if (status) callbacks.onMessage?.(status);
                 } catch (e) {
                     console.error("Failed to parse WebSocket message:", e);
                 }

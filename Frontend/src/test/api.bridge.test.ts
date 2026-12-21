@@ -104,6 +104,20 @@ describe("api bridge contracts", () => {
     expect(fetchSpy.mock.calls[0]?.[0]).toMatch(/\/analytics\/explore\/task%2Fwith%20space\/hiplot\?.*max_rows=500/);
   });
 
+  it("aborts an audit status request even after response headers arrive", async () => {
+    const controller = new AbortController();
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_input, init) => {
+      const response = new Response();
+      vi.spyOn(response, "json").mockImplementationOnce(() => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")), { once: true });
+        controller.abort();
+      }));
+      return response;
+    });
+
+    await expect(api.getTaskStatus("audit-to-cancel", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("querySupersetExplore forwards AbortSignal cancellation to fetch", async () => {
     const controller = new AbortController();
     let capturedSignal: AbortSignal | null | undefined;

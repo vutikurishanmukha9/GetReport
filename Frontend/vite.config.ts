@@ -25,33 +25,4 @@ export default defineConfig(() => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes("node_modules")) {
-            if (id.includes("echarts") || id.includes("zrender")) {
-              return "vendor-echarts";
-            }
-            if (id.includes("@codemirror") || id.includes("@lezer") || id.includes("@uiw")) {
-              return "vendor-codemirror";
-            }
-            if (id.includes("framer-motion") || id.includes("\\motion\\") || id.includes("/motion/")) {
-              return "vendor-motion";
-            }
-            if (id.includes("d3")) {
-              return "vendor-charts";
-            }
-            if (id.includes("xlsx") || id.includes("papaparse")) {
-              return "vendor-parsers";
-            }
-            if (id.includes("lucide-react")) {
-              return "vendor-icons";
-            }
-            return "vendor";
-          }
-        },
-      },
-    },
-  },
 }));

@@ -1,316 +1,218 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { api, StatusResponse, JobTaskResult } from '@/services/api';
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiResponseError } from "@/services/api";
+import type { JobTaskResult, StatusResponse, TaskStatus } from "@/types/audit-status";
 
-export type TaskStatus = 'PENDING' | 'PROCESSING' | 'WAITING_FOR_USER' | 'COMPLETED' | 'FAILED';
+type Connection = "connecting" | "live" | "polling" | "reconnecting" | "disconnected";
 
-function isValidTaskStatus(status: string): status is TaskStatus {
-  return ['PENDING', 'PROCESSING', 'WAITING_FOR_USER', 'COMPLETED', 'FAILED'].includes(status);
-}
-
-interface UseTaskStatusResult {
-  status: TaskStatus | 'CONNECTING' | 'DISCONNECTED';
+interface TaskProgress {
+  status: TaskStatus | "CONNECTING" | "DISCONNECTED";
   progress: number;
   message: string;
   result: JobTaskResult | null;
   error: string | null;
-  isConnected: boolean;
-  connect: (taskId: string) => void;
-  disconnect: () => void;
+  connection: Connection;
 }
 
-interface UseTaskStatusOptions {
-  onStatusUpdate?: (data: StatusResponse) => void;
-}
+const idleProgress: TaskProgress = {
+  status: "DISCONNECTED",
+  progress: 0,
+  message: "",
+  result: null,
+  error: null,
+  connection: "disconnected",
+};
 
-export const useTaskStatus = (
-  activeTaskId?: string,
-  options?: UseTaskStatusOptions,
-): UseTaskStatusResult => {
-  const [status, setStatus] = useState<UseTaskStatusResult['status']>('CONNECTING');
-  const [progress, setProgress] = useState(0);
-  const [message, setMessage] = useState('');
-  const [result, setResult] = useState<JobTaskResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isConnected, setIsConnected] = useState(false);
+const firstFrameTimeout = 8_000;
+const streamIdleTimeout = 25_000;
+const pollInterval = 2_500;
 
-  const onStatusUpdateRef = useRef(options?.onStatusUpdate);
-  useEffect(() => {
-    onStatusUpdateRef.current = options?.onStatusUpdate;
-  }, [options?.onStatusUpdate]);
+function trackTask(
+  taskId: string,
+  onProgress: (progress: TaskProgress) => void,
+  onStatus: (status: StatusResponse) => void,
+) {
+  let state: TaskProgress = { ...idleProgress, status: "CONNECTING", connection: "connecting" };
+  let active = true;
+  let polling = false;
+  let pollFailures = 0;
+  let socketRetries = 0;
+  let streamVersion = 0;
+  let streamChannel = 0;
+  let pollRequest: AbortController | undefined;
+  let pollTimer: number | undefined;
+  let streamTimer: number | undefined;
+  let reconnectTimer: number | undefined;
+  let closeStream: (() => void) | undefined;
 
-  const eventSourceUnsubRef = useRef<(() => void) | null>(null);
-  const wsUnsubRef = useRef<(() => void) | null>(null);
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const watchdogTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const retryCountRef = useRef<number>(0);
-  const pollFailureCountRef = useRef<number>(0);
-  const taskIdRef = useRef<string | null>(null);
-  const statusRef = useRef<UseTaskStatusResult['status']>('CONNECTING');
+  function update(next: Partial<TaskProgress>) {
+    state = { ...state, ...next };
+    onProgress(state);
+  }
 
-  const setTaskStatus = useCallback((newStatus: UseTaskStatusResult['status']) => {
-    statusRef.current = newStatus;
-    setStatus(newStatus);
-  }, []);
+  function stop() {
+    if (!active) return;
+    active = false;
+    window.clearTimeout(pollTimer);
+    window.clearTimeout(streamTimer);
+    window.clearTimeout(reconnectTimer);
+    pollRequest?.abort();
+    closeStream?.();
+  }
 
-  const stopPolling = useCallback(() => {
-    if (pollIntervalRef.current) {
-      clearInterval(pollIntervalRef.current);
-      pollIntervalRef.current = null;
-    }
-  }, []);
+  function acceptStatus(data: StatusResponse) {
+    if (!active || data.task_id !== taskId) return;
 
-  const clearWatchdog = useCallback(() => {
-    if (watchdogTimerRef.current) {
-      clearTimeout(watchdogTimerRef.current);
-      watchdogTimerRef.current = null;
-    }
-  }, []);
+    const finished = data.status === "COMPLETED" || data.status === "FAILED";
+    const resetProgress = state.status === "CONNECTING" ||
+      (state.status === "WAITING_FOR_USER" && data.status === "PROCESSING");
+    update({
+      status: data.status,
+      progress: resetProgress ? data.progress : Math.max(state.progress, data.progress),
+      message: data.message,
+      result: data.result === undefined ? state.result : data.result,
+      error: data.error ?? null,
+      connection: finished ? "disconnected" : state.connection,
+    });
+    if (finished) stop();
+    onStatus(data);
+  }
 
-  // Update component state from any incoming StatusResponse packet
-  const applyStatusUpdate = useCallback((data: StatusResponse) => {
-    if (!data) return;
-
-    const prevStatus = statusRef.current;
-    const upper = data.status ? data.status.toUpperCase() : undefined;
-    if (upper && isValidTaskStatus(upper)) {
-      setTaskStatus(upper);
-    }
-
-    if (data.progress !== undefined) {
-      // Allow reset if returning from WAITING_FOR_USER into a fresh processing stage or a new connection
-      const resetWatermark =
-        (prevStatus === 'WAITING_FOR_USER' && upper === 'PROCESSING') ||
-        prevStatus === 'CONNECTING' ||
-        prevStatus === 'DISCONNECTED';
-      setProgress((prev) => (resetWatermark ? data.progress : Math.max(prev, data.progress)));
-    }
-    if (data.message !== undefined) setMessage(data.message);
-    if (data.result !== undefined) setResult(data.result);
-    if (data.error !== undefined) setError(data.error);
-
-    if (upper && ['COMPLETED', 'FAILED'].includes(upper)) {
-      stopPolling();
-      clearWatchdog();
-      if (eventSourceUnsubRef.current) {
-        eventSourceUnsubRef.current();
-        eventSourceUnsubRef.current = null;
-      }
-      if (wsUnsubRef.current) {
-        wsUnsubRef.current();
-        wsUnsubRef.current = null;
-      }
-    }
-
-    onStatusUpdateRef.current?.(data);
-  }, [setTaskStatus, stopPolling, clearWatchdog]);
-
-  // HTTP Polling fallback function (runs as resilient backup with backoff)
-  const pollStatus = useCallback(async (taskId: string) => {
+  async function poll() {
+    if (!active || pollRequest) return;
+    const controller = new AbortController();
+    pollRequest = controller;
+    const versionAtRequest = streamVersion;
+    let delay = state.status === "WAITING_FOR_USER" ? 5_000 : pollInterval;
     try {
-      const data: StatusResponse = await api.getTaskStatus(taskId);
-      pollFailureCountRef.current = 0;
-      applyStatusUpdate(data);
-    } catch (err: any) {
-      pollFailureCountRef.current = (pollFailureCountRef.current || 0) + 1;
-      console.warn("HTTP Status poll warning:", err);
+      const data = await api.getTaskStatus(taskId, controller.signal);
+      if (!active || versionAtRequest !== streamVersion || data.task_id !== taskId) return;
 
-      // Backoff if rate-limited or repeatedly failing to avoid request storms
-      const isRateLimited = err?.message?.includes("429") || err?.message?.includes("Rate limit");
-      const backoffDelay = isRateLimited ? 8000 : Math.min(10000, 2500 + pollFailureCountRef.current * 1500);
+      pollFailures = 0;
+      if (polling && state.connection !== "live") update({ connection: "polling" });
+      acceptStatus(data);
+    } catch (error) {
+      if (!active || versionAtRequest !== streamVersion) return;
 
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = setInterval(() => {
-          pollStatus(taskId);
-        }, backoffDelay);
+      if (error instanceof ApiResponseError && [401, 403, 404, 410].includes(error.status)) {
+        acceptStatus({
+          task_id: taskId,
+          status: "FAILED",
+          progress: state.progress,
+          message: "Audit session unavailable.",
+          error: "This audit session is unavailable. Start a new audit to continue.",
+        });
+        return;
+      }
+
+      pollFailures += 1;
+      delay = error instanceof ApiResponseError && error.status === 429
+        ? 8_000
+        : Math.min(10_000, pollInterval + pollFailures * 1_500);
+      if (polling && state.connection !== "live") update({ connection: "reconnecting" });
+    } finally {
+      pollRequest = undefined;
+      if (active && polling) {
+        pollTimer = window.setTimeout(() => void poll(), delay);
       }
     }
-  }, [applyStatusUpdate]);
+  }
 
-  const startPolling = useCallback((taskId: string) => {
-    stopPolling();
-    pollFailureCountRef.current = 0;
-    pollStatus(taskId);
-    pollIntervalRef.current = setInterval(() => {
-      pollStatus(taskId);
-    }, 2500);
-  }, [pollStatus, stopPolling]);
+  function onStreamStatus(data: StatusResponse, channel: number) {
+    if (!active || channel !== streamChannel || data.task_id !== taskId) return;
 
-  // Reset watchdog on frame arrival (if no frame for 25s, reconnect)
-  const resetWatchdog = useCallback((taskId: string) => {
-    clearWatchdog();
-    watchdogTimerRef.current = setTimeout(() => {
-      if (taskIdRef.current === taskId && !['COMPLETED', 'FAILED'].includes(statusRef.current)) {
-        console.warn("Real-time stream watchdog timeout (no frames for 25s). Reconnecting...");
-        startPolling(taskId);
-      }
-    }, 25000);
-  }, [clearWatchdog, startPolling]);
+    streamVersion += 1;
+    socketRetries = 0;
+    pollFailures = 0;
+    update({ connection: "live" });
+    window.clearTimeout(streamTimer);
+    streamTimer = window.setTimeout(() => {
+      if (!active) return;
+      if (polling) update({ connection: pollFailures ? "reconnecting" : "polling" });
+      else startFallback();
+    }, streamIdleTimeout);
+    acceptStatus(data);
+  }
 
-  const disconnect = useCallback(() => {
-    if (eventSourceUnsubRef.current) {
-      eventSourceUnsubRef.current();
-      eventSourceUnsubRef.current = null;
-    }
-    if (wsUnsubRef.current) {
-      wsUnsubRef.current();
-      wsUnsubRef.current = null;
-    }
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current);
-      reconnectTimeoutRef.current = null;
-    }
-    clearWatchdog();
-    stopPolling();
-    taskIdRef.current = null;
-    setIsConnected(false);
-    retryCountRef.current = 0;
-    pollFailureCountRef.current = 0;
-    setProgress(0);
-    setMessage('');
-    setResult(null);
-    setError(null);
-    setTaskStatus('DISCONNECTED');
-  }, [setTaskStatus, stopPolling, clearWatchdog]);
+  function openSocket() {
+    if (!active || !("WebSocket" in globalThis)) return;
+    const channel = ++streamChannel;
+    closeStream = api.subscribeWebSocketStatus(taskId, {
+      onMessage: data => onStreamStatus(data, channel),
+      onClose: () => {
+        if (!active || channel !== streamChannel) return;
+        window.clearTimeout(streamTimer);
+        if (state.connection === "live") update({ connection: "polling" });
+        const delay = Math.min(30_000, 1_000 * 1.5 ** socketRetries);
+        socketRetries += 1;
+        reconnectTimer = window.setTimeout(openSocket, delay);
+      },
+    });
+  }
 
-  const startWebSocketChannel = useCallback((taskId: string) => {
-    if (wsUnsubRef.current) {
-      wsUnsubRef.current();
-      wsUnsubRef.current = null;
-    }
+  function startFallback() {
+    if (!active || polling) return;
+    polling = true;
+    streamChannel += 1;
+    window.clearTimeout(streamTimer);
+    closeStream?.();
+    update({ connection: "reconnecting" });
+    void poll();
+    openSocket();
+  }
+
+  onProgress(state);
+  void poll();
+  if ("EventSource" in globalThis) {
+    const channel = ++streamChannel;
+    const receive = (data: StatusResponse) => onStreamStatus(data, channel);
     try {
-      startPolling(taskId);
-      const unsubWs = api.subscribeWebSocketStatus(taskId, {
-        onOpen: () => {
-          setIsConnected(true);
-          retryCountRef.current = 0;
-          resetWatchdog(taskId);
-        },
-        onMessage: (data) => {
-          resetWatchdog(taskId);
-          if ("status" in data) {
-            applyStatusUpdate(data);
-          }
-        },
-        onError: () => {
-          console.warn("WebSocket status channel unavailable; HTTP polling active.");
-        },
-        onClose: () => {
-          setIsConnected(false);
-          wsUnsubRef.current = null;
-          clearWatchdog();
-
-          if (taskIdRef.current === taskId && statusRef.current !== 'COMPLETED' && statusRef.current !== 'FAILED') {
-            const attempt = retryCountRef.current;
-            retryCountRef.current += 1;
-            const delay = Math.min(30000, 1000 * Math.pow(1.5, attempt)) + Math.random() * 500;
-
-            reconnectTimeoutRef.current = setTimeout(() => {
-              if (taskIdRef.current === taskId && statusRef.current !== 'COMPLETED' && statusRef.current !== 'FAILED') {
-                startWebSocketChannel(taskId);
-              }
-            }, delay);
-          }
-        }
+      streamTimer = window.setTimeout(startFallback, firstFrameTimeout);
+      closeStream = api.subscribeTaskStatus(taskId, {
+        onProgress: receive,
+        onWaitingForUser: receive,
+        onComplete: receive,
+        onError: startFallback,
       });
-      wsUnsubRef.current = unsubWs;
-    } catch (e) {
-      console.warn("WebSocket init error; active HTTP polling handling status:", e);
+    } catch {
+      startFallback();
     }
-  }, [startPolling, resetWatchdog, clearWatchdog, applyStatusUpdate]);
+  } else {
+    startFallback();
+  }
+
+  return stop;
+}
+
+export function useTaskStatus(activeTaskId?: string, options?: { onStatusUpdate?: (data: StatusResponse) => void }) {
+  const [state, setState] = useState(idleProgress);
+  const onStatusUpdate = options?.onStatusUpdate;
+  const onStatusRef = useRef(onStatusUpdate);
+  const stopTracking = useRef<(() => void) | undefined>();
+
+  useEffect(() => {
+    onStatusRef.current = onStatusUpdate;
+  }, [onStatusUpdate]);
+
+  const stop = useCallback(() => {
+    stopTracking.current?.();
+    stopTracking.current = undefined;
+  }, []);
 
   const connect = useCallback((taskId: string) => {
-    disconnect();
-    taskIdRef.current = taskId;
-    setTaskStatus('CONNECTING');
+    stop();
+    stopTracking.current = trackTask(taskId, setState, data => onStatusRef.current?.(data));
+  }, [stop]);
 
-    // Immediate state fetch to give instant feedback
-    pollStatus(taskId);
+  const disconnect = useCallback(() => {
+    stop();
+    setState(idleProgress);
+  }, [stop]);
 
-    // ── 1. Primary Strategy: Server-Sent Events (SSE) Stream ──────────
-    if ("EventSource" in globalThis) {
-      try {
-        const unsub = api.subscribeTaskStatus(taskId, {
-          onProgress: (data) => {
-            setIsConnected(true);
-            resetWatchdog(taskId);
-            applyStatusUpdate(data);
-          },
-          onWaitingForUser: (data) => {
-            setIsConnected(true);
-            resetWatchdog(taskId);
-            applyStatusUpdate(data);
-          },
-          onComplete: (data) => {
-            setIsConnected(true);
-            applyStatusUpdate(data);
-            stopPolling();
-          },
-          onError: (err) => {
-            console.warn("SSE stream interrupted or unavailable; falling back to WebSocket & polling.", err);
-            // Teardown SSE and upgrade into WebSocket + HTTP polling resilience
-            if (eventSourceUnsubRef.current) {
-              eventSourceUnsubRef.current();
-              eventSourceUnsubRef.current = null;
-            }
-            if (taskIdRef.current === taskId && !['COMPLETED', 'FAILED'].includes(statusRef.current)) {
-              startWebSocketChannel(taskId);
-            }
-          }
-        });
-
-        eventSourceUnsubRef.current = unsub;
-        return;
-      } catch (sseErr) {
-        console.warn("Failed to initialize SSE EventSource:", sseErr);
-      }
-    }
-
-    // ── 2. Fallback Strategy: WebSocket + Polling ────────────────────
-    startWebSocketChannel(taskId);
-  }, [disconnect, setTaskStatus, stopPolling, resetWatchdog, applyStatusUpdate, pollStatus, startWebSocketChannel]);
-
-  // Auto-connect and ensure full lifecycle cleanup of timers, SSE, and sockets
   useEffect(() => {
-    if (activeTaskId) {
-      connect(activeTaskId);
-    } else {
-      disconnect();
-    }
-    return () => {
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = null;
-      }
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-        reconnectTimeoutRef.current = null;
-      }
-      if (watchdogTimerRef.current) {
-        clearTimeout(watchdogTimerRef.current);
-        watchdogTimerRef.current = null;
-      }
-      if (eventSourceUnsubRef.current) {
-        eventSourceUnsubRef.current();
-        eventSourceUnsubRef.current = null;
-      }
-      if (wsUnsubRef.current) {
-        wsUnsubRef.current();
-        wsUnsubRef.current = null;
-      }
-      disconnect();
-    };
-  }, [activeTaskId, connect, disconnect]);
+    if (activeTaskId) connect(activeTaskId);
+    else disconnect();
+    return stop;
+  }, [activeTaskId, connect, disconnect, stop]);
 
-  return {
-    status,
-    progress,
-    message,
-    result,
-    error,
-    isConnected,
-    connect,
-    disconnect
-  };
-};
+  return { ...state, isConnected: state.connection === "live", connect, disconnect };
+}

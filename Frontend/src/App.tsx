@@ -3,7 +3,6 @@ import { LazyMotion, MotionConfig, domAnimation } from "framer-motion";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { PageLoader } from "./components/PageLoader";
@@ -25,17 +24,6 @@ const TermsOfService = lazyWithRetry(() => import("./pages/TermsOfService"), "Te
 const Contact = lazyWithRetry(() => import("./pages/Contact"), "Contact");
 const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"), "Dashboard");
 const Analytics = lazyWithRetry(() => import("./pages/Analytics"), "Analytics");
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30000,
-      gcTime: 5 * 60 * 1000,
-      refetchOnWindowFocus: false,
-      retry: 1,
-    },
-  },
-});
 
 const DocumentMetadata = () => {
   const location = useLocation();
@@ -64,7 +52,6 @@ const DocumentMetadata = () => {
 const App = () => (
   <MotionConfig reducedMotion="user">
   <LazyMotion features={domAnimation}>
-    <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
         <Sonner />
@@ -97,7 +84,6 @@ const App = () => (
           </ErrorBoundary>
         </BrowserRouter>
       </TooltipProvider>
-    </QueryClientProvider>
   </LazyMotion>
   </MotionConfig>
 );
