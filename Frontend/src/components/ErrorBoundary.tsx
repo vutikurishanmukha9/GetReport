@@ -1,6 +1,7 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isChunkLoadError } from "@/lib/lazyWithRetry";
 
 interface Props {
   children: ReactNode;
@@ -36,12 +37,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
-      const errorMessage = this.state.error?.message || String(this.state.error || "");
-      const isChunkError =
-        errorMessage.includes("dynamically imported module") ||
-        errorMessage.includes("Failed to fetch") ||
-        errorMessage.includes("error loading dynamically imported module") ||
-        errorMessage.includes("Importing a module script failed");
+      const isChunkError = isChunkLoadError(this.state.error);
 
       return (
         <div className="my-4 w-full space-y-4 rounded-lg border border-destructive/40 bg-card p-5 sm:p-6" role="alert">
@@ -51,11 +47,11 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
             <div>
               <h3 className="text-base font-bold text-foreground">
-                {isChunkError ? "Application updated" : (this.props.fallbackTitle ? `${this.props.fallbackTitle} could not load` : "This section could not load")}
+                {isChunkError ? "Page assets could not load" : (this.props.fallbackTitle ? `${this.props.fallbackTitle} could not load` : "This section could not load")}
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {isChunkError
-                  ? "A new version of GetReport has been deployed. Please reload to load the latest application assets."
+                  ? "Check your connection and reload to try again."
                   : "An unexpected interface error occurred. You can safely retry or switch to another tab."}
               </p>
             </div>

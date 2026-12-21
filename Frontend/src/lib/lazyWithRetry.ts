@@ -1,4 +1,33 @@
-import { lazy, ComponentType } from "react";
+import { lazy, type ComponentType } from "react";
+
+const reloadKey = "getreport-chunk-reload";
+const retryWindow = 60_000;
+let reloadRequested = false;
+
+export function isChunkLoadError(error: unknown): boolean {
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return /dynamically imported module|failed to fetch|importing a module script failed|unable to preload css/.test(message);
+}
+
+export function tryReloadStalePage(): boolean {
+  if (reloadRequested) return true;
+  try {
+    const now = Date.now();
+    const previous = sessionStorage.getItem(reloadKey);
+    if (previous !== null && now - Number(previous) < retryWindow) return false;
+
+    const marker = String(now);
+    sessionStorage.setItem(reloadKey, marker);
+    // Automatic reload needs a marker that will survive the navigation.
+    if (sessionStorage.getItem(reloadKey) !== marker) return false;
+  } catch {
+    return false;
+  }
+
+  reloadRequested = true;
+  window.location.reload();
+  return true;
+}
 
 /**
  * Enhanced React.lazy wrapper that automatically catches chunk loading errors
@@ -10,12 +39,8 @@ export function lazyWithRetry<T extends ComponentType<any>, E extends string = "
   exportName?: E
 ) {
   return lazy(async () => {
-    const reloadKey = `chunk_reload_${exportName}`;
-    const hasReloaded = sessionStorage.getItem(reloadKey);
-
     try {
       const module = await factory();
-      sessionStorage.removeItem(reloadKey);
 
       if (exportName && exportName !== "default" && exportName in module) {
         // SAFETY: caller supplied exportName verified to exist on the resolved module object.
@@ -27,18 +52,8 @@ export function lazyWithRetry<T extends ComponentType<any>, E extends string = "
       }
       // SAFETY: fallback treats module object as default-export container when named keys matched.
       return module as { default: T };
-    } catch (error: any) {
-      const message = String(error?.message || error || "");
-      const isChunkError =
-        message.includes("dynamically imported module") ||
-        message.includes("Failed to fetch") ||
-        message.includes("error loading dynamically imported module") ||
-        message.includes("Importing a module script failed");
-
-      if (isChunkError && !hasReloaded) {
-        console.warn(`[ChunkRecovery] Auto-reloading to fetch newest version for ${exportName}...`);
-        sessionStorage.setItem(reloadKey, "true");
-        window.location.reload();
+    } catch (error: unknown) {
+      if (isChunkLoadError(error) && tryReloadStalePage()) {
         // Return a pending promise to avoid unmounting error state before reload occurs
         return new Promise<{ default: T }>(() => {});
       }

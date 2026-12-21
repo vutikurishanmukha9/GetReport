@@ -57,6 +57,49 @@ describe("Redesigned Homepage", () => {
     ).toHaveAttribute("href", "/analytics");
   });
 
+  it("hides the home navbar on downward scroll and reveals it as the user scrolls up", () => {
+    const scrollTo = (top: number) => {
+      vi.stubGlobal("scrollY", top);
+      fireEvent.scroll(window);
+    };
+
+    vi.stubGlobal("scrollY", 0);
+    try {
+      renderHomepage();
+      const header = screen.getByRole("banner");
+      expect(header).not.toHaveAttribute("data-scroll-hidden");
+
+      scrollTo(30);
+      expect(header).not.toHaveAttribute("data-scroll-hidden");
+
+      scrollTo(96);
+      expect(header).toHaveAttribute("data-scroll-hidden", "true");
+
+      scrollTo(480);
+      scrollTo(478);
+      expect(header).toHaveAttribute("data-scroll-hidden", "true");
+
+      scrollTo(460);
+      expect(header).not.toHaveAttribute("data-scroll-hidden");
+
+      scrollTo(473);
+      expect(header).not.toHaveAttribute("data-scroll-hidden");
+
+      fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+      expect(screen.getByRole("dialog", { name: "Navigation" })).toBeInTheDocument();
+      scrollTo(493);
+      expect(header).not.toHaveAttribute("data-scroll-hidden");
+
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(header).toHaveAttribute("data-scroll-hidden", "true");
+
+      scrollTo(0);
+      expect(header).not.toHaveAttribute("data-scroll-hidden");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("preserves footer navigation, legal links, and back-to-top control", () => {
     renderHomepage();
 

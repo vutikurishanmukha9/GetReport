@@ -547,7 +547,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
-          "w-[calc(100vw-1.5rem)] sm:w-full max-h-[92dvh] overflow-y-auto bg-card border border-border text-foreground rounded-lg transition-colors duration-150 p-4 sm:p-6 md:p-7",
+          "w-[calc(100%-1.5rem)] max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto bg-card border border-border text-foreground rounded-lg transition-colors duration-150 p-4 sm:p-6 md:p-7",
           step === "auth" ? "max-w-2xl" : "max-w-5xl"
         )}
       >
@@ -559,7 +559,7 @@ export const SnowflakeConnectModal: React.FC<SnowflakeConnectModalProps> = ({
               </div>
               <div className="min-w-0">
                 <DialogTitle className="text-base sm:text-xl font-display font-bold text-foreground flex flex-wrap items-center gap-2">
-                  <span className="truncate">Snowflake Data Warehouse</span>
+                  <span>Snowflake Data Warehouse</span>
                   <span className="px-1.5 py-0.5 text-[9px] font-mono font-semibold uppercase tracking-widest text-muted-foreground bg-secondary border border-border rounded leading-none shrink-0">
                     Beta
                   </span>

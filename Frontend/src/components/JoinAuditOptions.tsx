@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api, type DatasetHeaders, type JoinPreview, type JoinRelationship } from "@/services/api";
 
-const selectClass = "w-full min-w-0 rounded-md border border-input bg-background px-2.5 py-2 text-sm text-foreground";
+const selectClass = "w-full min-w-0 rounded-md border border-input bg-background px-2.5 py-2 text-base text-foreground sm:text-sm";
 const formatRows = (value: number) => value.toLocaleString();
 
 function newRelationship(left: number, right: number): JoinRelationship {
@@ -104,7 +104,7 @@ export function JoinAuditOptions({ files, busy, onConfirm }: JoinAuditOptionsPro
 
   return (
     <div className="space-y-4">
-      <fieldset disabled={busy || Boolean(previewProgress)} className="space-y-3">
+      <fieldset disabled={busy || Boolean(previewProgress)} className="min-w-0 space-y-3">
         <label className="block max-w-sm space-y-1 text-sm font-medium">
           Starting dataset
           <select className={selectClass} value={startingFile} onChange={event => changeStartingFile(Number(event.target.value))}>
@@ -116,7 +116,7 @@ export function JoinAuditOptions({ files, busy, onConfirm }: JoinAuditOptionsPro
           const included = [startingFile, ...relationships.slice(0, index).map(earlier => earlier.right_file)];
           const remaining = fileIndexes.filter(file => !included.includes(file));
           return (
-            <fieldset key={index} className="rounded-lg border border-border px-3 pb-3">
+            <fieldset key={index} className="min-w-0 rounded-lg border border-border px-3 pb-3">
               <legend className="px-2 text-sm font-semibold">Relationship {index + 1}</legend>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="min-w-0 space-y-1 text-xs font-medium">Included dataset
@@ -166,7 +166,7 @@ export function JoinAuditOptions({ files, busy, onConfirm }: JoinAuditOptionsPro
             <p className="font-semibold">{formatRows(preview.output_rows)} joined {preview.output_rows === 1 ? "row" : "rows"} · {formatRows(preview.output_columns)} columns</p>
             <p className="mt-1 text-sm text-muted-foreground">{preview.files.map(file => `${file.filename} (${formatRows(file.rows)} ${file.rows === 1 ? "row" : "rows"})`).join(" · ")}</p>
           </div>
-          <div className="overflow-x-auto">
+          <div className="data-scroll" tabIndex={0} role="region" aria-label="Join row counts">
             <table className="w-full min-w-[36rem] text-left text-sm">
               <caption className="sr-only">Row counts at each relationship</caption>
               <thead><tr className="border-b border-border text-xs text-muted-foreground">

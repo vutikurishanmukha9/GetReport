@@ -14,8 +14,8 @@ export function HeroSection() {
         </h1>
 
         <p className="home-hero-desc home-hero-stagger-2">
-          Find data quality issues, approve cleaning rules, and turn your analysis into a report
-          you can share.
+          Find data quality issues, approve cleaning rules, and turn your{" "}
+          <span>analysis into a report you can share.</span>
         </p>
 
         <div className="home-hero-actions home-hero-stagger-3">

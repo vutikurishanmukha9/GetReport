@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
   Upload, FileSpreadsheet, Shield, Lock, Database, ArrowRight, Loader2
 } from "lucide-react";
@@ -17,15 +17,8 @@ import { JoinAuditOptions } from "./JoinAuditOptions";
 import { SnowflakeConnectModal } from "./SnowflakeConnectModal";
 import { useTaskStatus } from "@/hooks/useTaskStatus";
 import { SAMPLE_DATASETS } from "@/lib/sample-datasets";
-import type { JobTaskResult } from "@/services/api";
-
-function isInspectionResult(res: JobTaskResult | null | undefined): res is InspectionResult {
-  return Boolean(res && "quality_report" in res);
-}
-
-function isApiResponse(res: JobTaskResult | null | undefined): res is ApiResponse {
-  return Boolean(res && ("analysis" in res || "info" in res));
-}
+import { isAuditResult, isInspectionResult } from "@/types/audit-status";
+import { focusContent } from "@/lib/focus-content";
 
 const VALID_EXTENSIONS = [
   ".csv", ".xlsx", ".xls", ".parquet", ".json",
@@ -61,6 +54,8 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
   const snowflakeSessionRef = useRef<string | null>(null);
   const [isSnowflakeModalOpen, setIsSnowflakeModalOpen] = useState(false);
   const snowflakeTriggerRef = useRef<HTMLButtonElement>(null);
+  const inspectionRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
   const loadedSampleRef = useRef<string | null>(null);
 
   // Track active task & expected pipeline phase without effect-based parent callbacks
@@ -75,55 +70,33 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
   const { toast } = useToast();
 
   const handleTaskStatusUpdate = useCallback((data: StatusResponse) => {
-    const activeTaskId = taskIdRef.current ?? taskId;
+    const activeTaskId = taskIdRef.current;
     const expectedPhase = expectedPhaseRef.current;
-    const rawStatus = data?.status;
-    if (!activeTaskId || !expectedPhase || !rawStatus) return;
+    if (!activeTaskId || activeTaskId !== data.task_id || !expectedPhase) return;
 
-    const normalizedStatus = rawStatus.toUpperCase();
     const taskResult = data.result;
 
-    // CASE 1: Inspection Ready (WAITING_FOR_USER or COMPLETED with quality_report)
-    if (expectedPhase === 'INSPECTION') {
-      if ((normalizedStatus === 'WAITING_FOR_USER' || normalizedStatus === 'COMPLETED' || normalizedStatus === 'SUCCESS') && isInspectionResult(taskResult)) {
-        setInspectionData(taskResult);
-        setHealthRules(buildSuggestedRules(taskResult.quality_report));
-        setIsProcessing(false);
-        setIsSnowflakeImport(false);
-        expectedPhaseRef.current = null; // Stop waiting
-        toast({ title: "Data Inspection Complete", description: "Please review the detected issues found." });
-        return;
-      }
-
-      // If inspection was bypassed or analysis returned directly
-      if ((normalizedStatus === 'COMPLETED' || normalizedStatus === 'SUCCESS') && isApiResponse(taskResult)) {
-        setIsProcessing(false);
-        setIsSnowflakeImport(false);
-        setInspectionData(null);
-        expectedPhaseRef.current = null;
-        onFileUploaded(taskResult, activeTaskId);
-        toast({ title: "Analysis Complete!", description: `Successfully analyzed ${taskResult.info?.rows || 0} rows.` });
-        return;
-      }
+    if (expectedPhase === "INSPECTION" && (data.status === "WAITING_FOR_USER" || data.status === "COMPLETED") && isInspectionResult(taskResult)) {
+      setInspectionData(taskResult);
+      setHealthRules(buildSuggestedRules(taskResult.quality_report));
+      setIsProcessing(false);
+      setIsSnowflakeImport(false);
+      expectedPhaseRef.current = null;
+      toast({ title: "Data Inspection Complete", description: "Please review the detected issues." });
+      return;
     }
 
-    // CASE 2: Analysis Complete
-    if (expectedPhase === 'ANALYSIS') {
-      if (normalizedStatus === 'COMPLETED' || normalizedStatus === 'SUCCESS' || normalizedStatus === 'DONE') {
-        if (isApiResponse(taskResult)) {
-          setIsProcessing(false);
-          setIsSnowflakeImport(false);
-          setInspectionData(null);
-          expectedPhaseRef.current = null;
-          onFileUploaded(taskResult, activeTaskId);
-          toast({ title: "Analysis Complete!", description: `Successfully analyzed ${taskResult.info?.rows || 0} rows.` });
-          return;
-        }
-      }
+    if (data.status === "COMPLETED" && isAuditResult(taskResult)) {
+      setIsProcessing(false);
+      setIsSnowflakeImport(false);
+      setInspectionData(null);
+      expectedPhaseRef.current = null;
+      onFileUploaded(taskResult, activeTaskId);
+      toast({ title: "Analysis Complete", description: `Successfully analyzed ${taskResult.info.rows || 0} rows.` });
+      return;
     }
 
-    // CASE 3: Failure
-    if (normalizedStatus === 'FAILED' || normalizedStatus === 'ERROR') {
+    if (data.status === "FAILED" || data.status === "COMPLETED") {
       setIsProcessing(false);
       setIsSnowflakeImport(false);
       setIsCancellingSnowflake(false);
@@ -132,16 +105,29 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
         snowflakeSessionRef.current = null;
         toast({ title: "Snowflake import cancelled" });
       } else {
-        toast({ title: "Processing Failed", description: data.error || "An error occurred.", variant: "destructive" });
+        toast({
+          title: "Audit could not finish",
+          description: data.error || "The audit result is unavailable. Start the audit again to retry.",
+          variant: "destructive",
+        });
       }
     }
-  }, [taskId, onFileUploaded, toast]);
+  }, [onFileUploaded, toast]);
 
   // Real-Time Status Hook
-  const { status: taskStatus, progress: taskProgress, message: taskMessage } = useTaskStatus(
+  const { status: taskStatus, progress: taskProgress, message: taskMessage, connection, connect } = useTaskStatus(
     taskId || undefined,
     { onStatusUpdate: handleTaskStatusUpdate }
   );
+
+  const isReviewing = Boolean(inspectionData) && !isProcessing;
+  const isTracking = Boolean(taskId) && isProcessing;
+  useLayoutEffect(() => {
+    if (isReviewing) focusContent(inspectionRef.current);
+    if (isTracking) focusContent(progressRef.current);
+  }, [isReviewing, isTracking]);
+
+  const focusIssueReview = () => focusContent(document.getElementById("issue-ledger-gate"));
 
   useEffect(() => {
     const sessionId = snowflakeSessionRef.current;
@@ -304,13 +290,14 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
           description: `Please approve, modify, or reject all ${pendingCount} remaining issue(s) in the Issue Ledger before starting analysis.`,
           variant: "destructive",
         });
-        document.getElementById("issue-ledger-gate")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        focusIssueReview();
         return;
       }
 
       setIsProcessing(true);
       try {
         const lockedRes = await api.lockIssues(taskId);
+        if (taskIdRef.current !== taskId) return;
         setInspectionData(prev => prev ? { ...prev, issue_ledger: lockedRes } : prev);
       } catch (lockErr) {
         setIsProcessing(false);
@@ -322,10 +309,13 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
       setIsProcessing(true);
     }
 
-    expectedPhaseRef.current = "ANALYSIS";
     try {
       await api.startAnalysis(taskId, rules);
+      if (taskIdRef.current !== taskId) return;
+      expectedPhaseRef.current = "ANALYSIS";
+      connect(taskId);
     } catch (error: unknown) {
+      if (taskIdRef.current !== taskId) return;
       expectedPhaseRef.current = null;
       setIsProcessing(false);
       console.error("Failed to start analysis:", error);
@@ -361,7 +351,9 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
       if (!taskId) return;
       try {
         const updatedLedger = await api.getIssues(taskId);
-        setInspectionData(prev => prev ? { ...prev, issue_ledger: updatedLedger } : prev);
+        if (taskIdRef.current === taskId) {
+          setInspectionData(prev => prev ? { ...prev, issue_ledger: updatedLedger } : prev);
+        }
       } catch (e) {
         console.error("Failed to refresh issues:", e);
       }
@@ -372,9 +364,9 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
       : 0;
 
     return (
-      <div className="space-y-8 max-w-7xl mx-auto">
+      <div ref={inspectionRef} tabIndex={-1} role="region" aria-label="Dataset inspection" className="space-y-8 max-w-7xl mx-auto">
         {issueLedgerData && issueLedgerData.issues && issueLedgerData.issues.length > 0 && (
-          <div id="issue-ledger-gate">
+          <div id="issue-ledger-gate" tabIndex={-1} role="region" aria-label="Issue review">
             <IssueLedger
               taskId={taskId!}
               data={issueLedgerData}
@@ -392,7 +384,7 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
           onContinue={(submittedRules) => void handleCleaningRules(submittedRules)}
           isProcessing={isProcessing}
           pendingLedgerCount={pendingLedgerCount}
-          onReviewLedgerClick={() => document.getElementById("issue-ledger-gate")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          onReviewLedgerClick={focusIssueReview}
         />
       </div>
     );
@@ -404,13 +396,18 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
       {/* Process Pipeline: shown when processing is active */}
       <AnimatePresence>
         {isProcessing && taskId && (
-          <div className="space-y-3">
+          <div ref={progressRef} tabIndex={-1} role="region" aria-label="Audit progress" className="space-y-3">
             <ProcessPipeline
               taskStatus={taskStatus}
               message={isCancellingSnowflake ? "Waiting for Snowflake to confirm cancellation." : taskMessage}
               progress={taskProgress}
               isActive={isProcessing}
             />
+            {connection === "reconnecting" && (
+              <p role="status" className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">
+                Live updates are interrupted. Reconnecting to this audit…
+              </p>
+            )}
             {isSnowflakeImport && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p role="status" className="text-xs text-muted-foreground">
