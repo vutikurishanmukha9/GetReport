@@ -91,6 +91,8 @@ function WorkspaceReportSection({
             taskId={taskId}
             filename={apiData.filename}
             info={apiData.info}
+            comparison={apiData.comparison_report}
+            columnNames={apiData.cleaning_report?.columns_renamed}
             analysis={apiData.analysis}
             charts={apiData.charts}
             insights={apiData.insights}

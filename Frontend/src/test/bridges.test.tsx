@@ -309,6 +309,7 @@ describe("frontend bridge regressions", () => {
 
   it("FileUpload single sample uploads matching preset filename and locks issues before starting analysis", async () => {
     let waitingHandler: ((data: StatusResponse) => void) | undefined;
+    let progressHandler: ((data: StatusResponse) => void) | undefined;
     vi.spyOn(api, "getTaskStatus").mockResolvedValue({
       task_id: "t-gate",
       status: "PENDING",
@@ -317,12 +318,13 @@ describe("frontend bridge regressions", () => {
     });
     vi.spyOn(api, "subscribeTaskStatus").mockImplementation((_taskId, callbacks) => {
       waitingHandler = callbacks.onWaitingForUser;
+      progressHandler = callbacks.onProgress;
       return () => {};
     });
 
-    const uploadSpy = vi.spyOn(api, "uploadFile").mockResolvedValueOnce({
-      task_id: "t-gate",
-      message: "File queued",
+    let finishUpload: ((value: Awaited<ReturnType<typeof api.uploadFile>>) => void) | undefined;
+    const uploadSpy = vi.spyOn(api, "uploadFile").mockImplementationOnce(() => {
+      return new Promise(resolve => { finishUpload = resolve; });
     });
     const callOrder: string[] = [];
     const lockSpy = vi.spyOn(api, "lockIssues").mockImplementationOnce(async () => {
@@ -380,10 +382,27 @@ describe("frontend bridge regressions", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /start analysis & audit/i }));
 
-    await waitFor(() => {
-      expect(uploadSpy).toHaveBeenCalledTimes(1);
+    const uploadPreview = screen.getByRole("region", { name: "Pipeline preview" });
+    expect(uploadPreview).toHaveTextContent("Read the file");
+    expect(uploadPreview).toHaveTextContent("Sample data");
+    expect(within(uploadPreview).queryByRole("button")).not.toBeInTheDocument();
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishUpload?.({ task_id: "t-gate", message: "File queued" });
     });
     expect(uploadSpy.mock.calls[0]?.[0]?.name).toBe("university_academic_cohort.csv");
+
+    act(() => {
+      progressHandler?.({
+        task_id: "t-gate",
+        status: "PROCESSING",
+        progress: 25,
+        message: "Inspecting data quality & schema...",
+      });
+    });
+    expect(screen.getByRole("heading", { name: "Inspecting your data" }).closest("header"))
+      .toHaveTextContent("Inspecting data quality & schema...");
+    expect(screen.getByRole("region", { name: "Pipeline preview" })).toHaveTextContent("Text in a numeric column");
 
     act(() => {
       waitingHandler?.({
@@ -451,6 +470,46 @@ describe("frontend bridge regressions", () => {
       expect(startSpy).toHaveBeenCalledTimes(1);
     });
     expect(callOrder).toEqual(["lockIssues", "startAnalysis"]);
+
+    act(() => {
+      progressHandler?.({
+        task_id: "t-gate",
+        status: "PROCESSING",
+        progress: 45,
+        message: "Applying cleaning rules & transformations...",
+      });
+    });
+
+    const progressPanel = screen.getByRole("region", { name: "Audit progress" });
+    const progressHeading = within(progressPanel).getByRole("heading", { name: "Preparing your data" });
+    const progressHeader = progressHeading.closest("header");
+    const activity = within(progressPanel).getByRole("status");
+    const animation = within(progressPanel).getByRole("region", { name: "Pipeline preview" });
+    const privacy = screen.getByRole("heading", { name: "Zero-Persistence Privacy Architecture" });
+    expect(progressHeader).toHaveTextContent("Applying cleaning rules & transformations...");
+    expect(activity).toHaveTextContent("Currently running");
+    expect(activity).toHaveTextContent("Applying cleaning rules & transformations...");
+    expect(animation).toHaveTextContent("Normalize revenue");
+    expect(animation.parentElement).toBe(progressPanel);
+    expect(activity.compareDocumentPosition(animation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(animation.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    for (const [progress, message, preview] of [
+      [60, "Running deep statistical analysis...", "Compare regions"],
+      [75, "Generating charts and AI insights concurrently...", "36.4%"],
+      [90, "Compiling PDF Report via Typst engine...", "Layout"],
+      [95, "Rendering PDF...", "PDF"],
+    ] as const) {
+      act(() => {
+        progressHandler?.({ task_id: "t-gate", status: "PROCESSING", progress, message });
+      });
+      expect(progressHeader).toHaveTextContent(message);
+      expect(activity).toHaveTextContent(message);
+      expect(within(animation).getByText(preview)).toBeInTheDocument();
+    }
+
+    expect(within(progressPanel).getByRole("progressbar", { name: "Dataset processing" })).toHaveAttribute("aria-valuenow", "95");
+    expect(within(progressPanel).getByText("Report").closest("li")).toHaveAttribute("aria-current", "step");
   });
 
   it("Dashboard loads recent datasets from backend and renders real empty state instead of fake demo row", async () => {
@@ -775,5 +834,82 @@ describe("frontend bridge regressions", () => {
     expect(tabsList.className).toContain("justify-between");
     expect(tabsList.className).toContain("flex-wrap");
     expect(tabsList.className).not.toContain("flex-nowrap");
+    expect(within(tabsList).getAllByRole("tab").slice(0, 3)).toEqual([
+      within(tabsList).getByRole("tab", { name: "Overview" }),
+      within(tabsList).getByRole("tab", { name: "Before & after" }),
+      within(tabsList).getByRole("tab", { name: /Visual Analytics/ }),
+    ]);
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Before & after" }), { key: "Enter" });
+    expect(screen.getByText("A before-and-after comparison is unavailable for this audit.")).toBeInTheDocument();
+  });
+
+  it("opens the before-and-after report tab by request, searches columns, and loads masked row examples", async () => {
+    vi.spyOn(api, "getHiPlotData").mockResolvedValue({
+      total_rows: 20,
+      sampled_rows: 0,
+      dimensions: [],
+      datapoints: [],
+    });
+    const rowsSpy = vi.spyOn(api, "getComparisonRows").mockResolvedValue({
+      status: "ready",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      edited_count: 1,
+      removed_count: 1,
+      edited: [{ source_row: 7, changed_cells: 1, cells: [{ column: "revenue", before: "Missing", after: "150" }] }],
+      removed: [{ source_row: 10, reason: "Exact duplicate removed", cells: [{ column: "revenue", before: "150" }] }],
+    });
+    render(
+      <ReportGeneration
+        step="complete"
+        taskId="t-compare"
+        filename="quarterly_sales.csv"
+        info={makeSampleInfo()}
+        comparison={{
+          summary: {
+            rows: { before: 21, after: 20, delta: -1 },
+            cols: { before: 2, after: 2, delta: 0 },
+            completeness: { before: 95, after: 100, delta: 5 },
+            uniqueness: { before: 95, after: 100, delta: 5 },
+          },
+          columns: {
+            revenue: {
+              dtype_before: "String",
+              dtype_after: "Float64",
+              metrics: [{ metric: "missing_count", before: 1, after: 0, delta: -1 }],
+            },
+          },
+        }}
+        columnNames={{ "Sales Revenue": "revenue" }}
+        analysis={makeSampleAnalysis()}
+        charts={{}}
+        insights={makeSampleInsights()}
+        onComplete={vi.fn()}
+        onReset={vi.fn()}
+        requestedTab={{ tab: "before-after", nonce: 1 }}
+      />,
+    );
+
+    expect(screen.getByRole("tab", { name: "Before & after" })).toHaveAttribute("aria-selected", "true");
+    const panel = screen.getByRole("tabpanel", { name: "Before & after" });
+    expect(within(panel).getByText("21")).toBeInTheDocument();
+    const comparison = within(panel).getByRole("table", { name: "Column comparison" });
+    expect(within(comparison).getByText("Float64")).toBeInTheDocument();
+    expect(within(comparison).getByText(/^1 \(/)).toBeInTheDocument();
+    expect(within(comparison).getByText("0 (0%)")).toBeInTheDocument();
+
+    const search = within(panel).getByRole("searchbox", { name: "Search comparison columns" });
+    fireEvent.change(search, { target: { value: "sales revenue" } });
+    expect(within(comparison).getByText("Before Sales Revenue")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "unknown column" } });
+    expect(within(panel).getByRole("status")).toHaveTextContent("No columns match your search.");
+
+    expect(rowsSpy).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole("button", { name: "View row examples" }));
+    const edited = await within(panel).findByRole("tabpanel", { name: "Edited rows (1)" });
+    expect(within(edited).getByText(/Row 7/)).toBeInTheDocument();
+    fireEvent.keyDown(within(panel).getByRole("tab", { name: "Removed rows (1)" }), { key: "Enter" });
+    expect(within(panel).getByRole("tabpanel", { name: "Removed rows (1)" })).toHaveTextContent("Exact duplicate removed");
+    expect(rowsSpy).toHaveBeenCalledWith("t-compare", expect.any(AbortSignal));
   });
 });

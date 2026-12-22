@@ -12,6 +12,7 @@ import { api, type AuditBatch, type JoinRelationship, type StatusResponse, type 
 import { buildSuggestedRules } from "@/lib/cleaning-rules";
 import { DataHealthCheck } from "./DataHealthCheck";
 import { IssueLedger } from "./IssueLedger";
+import { PipelineIllustration } from "./PipelineIllustration";
 import { ProcessPipeline } from "./ProcessPipeline";
 import { JoinAuditOptions } from "./JoinAuditOptions";
 import { SnowflakeConnectModal } from "./SnowflakeConnectModal";
@@ -659,6 +660,8 @@ export const FileUpload = ({ onFileUploaded, initialSampleId, initialAuditTaskId
           </CardContent>
         </Card>
       )}
+
+      {isProcessing && !taskId && <PipelineIllustration stage="upload" running />}
 
       {/* Privacy & Data Handling Disclosure */}
       <m.div

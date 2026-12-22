@@ -28,12 +28,34 @@ test("upload, review, explore, and download a dataset audit", async ({ page }) =
     await page.getByRole("button", { name: "Generate Full Report" }).click();
   });
 
+  await test.step("View the comparison from the completed audit", async () => {
+    await page.getByRole("tab", { name: "Before & after", exact: true }).click();
+    const comparisonPanel = page.getByRole("tabpanel", { name: "Before & after" });
+    await expect(comparisonPanel.getByRole("heading", { name: "Cleaning impact" })).toBeVisible();
+    await expect(comparisonPanel.getByRole("rowheader", { name: "amount", exact: true })).toBeVisible();
+    await comparisonPanel.getByRole("button", { name: "View row examples" }).click();
+    await expect(comparisonPanel.getByRole("tab", { name: /^Edited rows/ })).toBeVisible();
+  });
+
   await test.step("Render BI data from the completed audit", async () => {
     await page.getByRole("tab", { name: "Interactive BI", exact: true }).click();
     const biPanel = page.getByRole("tabpanel", { name: "Interactive BI" });
     await expect(biPanel.locator("canvas").first()).toBeVisible();
     await biPanel.getByRole("button", { name: /Aggregated Data/ }).click();
     await expect(biPanel.getByRole("table").first().getByRole("row").nth(1)).toBeVisible();
+  });
+
+  await test.step("Run a schema-aware SQL recipe against the audited dataset", async () => {
+    await page.getByRole("tab", { name: "DuckDB SQL Studio", exact: true }).click();
+    const sqlPanel = page.getByRole("tabpanel", { name: "DuckDB SQL Studio" });
+    const [query] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/query-sql")
+      ),
+      sqlPanel.getByRole("button", { name: /^Stats:/ }).click(),
+    ]);
+    expect(query.ok()).toBe(true);
+    await expect(sqlPanel.getByRole("region", { name: "SQL query results" }).getByText("valid_count", { exact: true })).toBeVisible();
   });
 
   await test.step("Download and verify the generated PDF", async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Index from "@/pages/Index";
 import { Header } from "@/components/Header";
@@ -103,17 +103,24 @@ describe("Redesigned Homepage", () => {
   it("preserves footer navigation, legal links, and back-to-top control", () => {
     renderHomepage();
 
-    const footerNav = screen.getByRole("navigation", { name: /footer navigation/i });
-    expect(footerNav).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /privacy policy/i })).toHaveAttribute(
-      "href",
-      "/privacy-policy",
-    );
-    expect(screen.getByRole("link", { name: /terms of service/i })).toHaveAttribute(
-      "href",
-      "/terms-of-service",
-    );
-    expect(screen.getByRole("button", { name: /back to top/i })).toBeInTheDocument();
+    const footer = within(screen.getByRole("contentinfo"));
+    const footerNav = within(footer.getByRole("navigation", { name: "Footer navigation" }));
+    const secondaryNav = within(footer.getByRole("navigation", { name: "Workspace and legal links" }));
+    expect(footer.getByRole("link", { name: "GetReport home" })).toHaveAttribute("href", "/");
+    expect(footerNav.getAllByRole("link")).toHaveLength(6);
+    expect(secondaryNav.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace");
+    expect(secondaryNav.getByRole("link", { name: "Analytics Studio" })).toHaveAttribute("href", "/analytics");
+    expect(secondaryNav.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy-policy");
+    expect(secondaryNav.getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", "/terms-of-service");
+
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    try {
+      fireEvent.click(footer.getByRole("button", { name: "Back to top" }));
+      expect(screen.getByRole("main")).toHaveFocus();
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" });
+    } finally {
+      scrollTo.mockRestore();
+    }
   });
 
   it("renders unified shared header across secondary and workspace routes", () => {

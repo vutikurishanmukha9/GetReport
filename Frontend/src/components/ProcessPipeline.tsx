@@ -1,406 +1,125 @@
-import { useMemo, useState, useEffect } from "react";
-import { m, AnimatePresence } from "framer-motion";
-import {
-    Upload,
-    Search,
-    SlidersHorizontal,
-    BarChart3,
-    TrendingUp,
-    FileText,
-    CheckCircle2,
-    Loader2,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertCircle, BarChart3, Check, FileText, Loader2, Search, SlidersHorizontal, TrendingUp, Upload } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { PipelineIllustration } from "./PipelineIllustration";
+import "./ProcessPipeline.css";
 
-// ─── Pipeline Stage Definitions ─────────────────────────────────────────────
-
-export type StageStatus = "pending" | "active" | "completed" | "error";
-
-interface PipelineStage {
-    id: string;
-    label: string;
-    icon: React.ElementType;
-    status: StageStatus;
-}
-
-const STAGE_DEFINITIONS = [
-    { id: "upload", label: "Upload", icon: Upload },
-    { id: "inspect", label: "Inspect", icon: Search },
-    { id: "prepare", label: "Prepare", icon: SlidersHorizontal },
-    { id: "analyze", label: "Analyze", icon: BarChart3 },
-    { id: "insights", label: "Insights", icon: TrendingUp },
-    { id: "report", label: "Report", icon: FileText },
+const stages = [
+  { id: "upload", label: "Upload", title: "Receiving your dataset", icon: Upload },
+  { id: "inspect", label: "Inspect", title: "Inspecting your data", icon: Search },
+  { id: "prepare", label: "Prepare", title: "Preparing your data", icon: SlidersHorizontal },
+  { id: "analyze", label: "Analyze", title: "Analyzing your data", icon: BarChart3 },
+  { id: "insights", label: "Insights", title: "Generating insights", icon: TrendingUp },
+  { id: "report", label: "Report", title: "Compiling your report", icon: FileText },
 ] as const;
 
-const STAGE_INDEX_MAP: Record<string, number> = {};
-STAGE_DEFINITIONS.forEach((s, i) => (STAGE_INDEX_MAP[s.id] = i));
+function getStageIndex(status: string, message: string, progress: number) {
+  if (status === "COMPLETED") return 5;
+  if (status === "WAITING_FOR_USER") return 2;
 
-// ─── Message → Stage Mapping ────────────────────────────────────────────────
+  const detail = message.toLowerCase();
+  if (/compiling|rendering pdf|generating pdf/.test(detail)) return 5;
+  if (/insight|generating chart/.test(detail)) return 4;
+  if (/analyzing|analysis|statistical/.test(detail)) return 3;
+  if (/cleaning|transformation/.test(detail)) return 2;
+  if (/inspect|quality|detecting|loading file|profiling/.test(detail)) return 1;
+  if (/upload|sending|snowflake query|downloading snowflake/.test(detail)) return 0;
 
-function resolveCurrentStage(
-    taskStatus: string,
-    message: string,
-    progress: number
-): string {
-    const msg = (message || "").toLowerCase();
-    const status = (taskStatus || "").toUpperCase();
-
-    if (status === "COMPLETED") return "report";
-    if (status === "FAILED") return "error";
-    if (status === "WAITING_FOR_USER") return "prepare";
-
-    if (msg.includes("compiling report") || msg.includes("generating pdf") || msg.includes("rendering pdf") || progress >= 90)
-        return "report";
-    if (msg.includes("generating insights") || msg.includes("insight") || (progress >= 80 && progress < 90))
-        return "insights";
-    if (msg.includes("generating chart") || msg.includes("visualization") || msg.includes("analyzing") || msg.includes("statistical") || (progress >= 55 && progress < 80))
-        return "analyze";
-    if (msg.includes("cleaning") || (progress >= 45 && progress < 55))
-        return "prepare";
-    if (msg.includes("detecting") || msg.includes("issue") || msg.includes("inspecting") || msg.includes("quality") || msg.includes("loading") || (progress >= 5 && progress < 45))
-        return "inspect";
-    if (msg.includes("upload") || msg.includes("sending") || progress > 0)
-        return "upload";
-
-    return "upload";
+  if (progress >= 90) return 5;
+  if (progress >= 75) return 4;
+  if (progress >= 60) return 3;
+  if (progress >= 45) return 2;
+  return progress >= 10 ? 1 : 0;
 }
-
-// ─── Props ──────────────────────────────────────────────────────────────────
 
 interface ProcessPipelineProps {
-    taskStatus: string;
-    message: string;
-    progress: number;
-    isActive: boolean;
-    /** Optional: minimum stage index that should already be completed on mount. */
-    minCompletedStage?: number;
+  taskStatus: string;
+  message: string;
+  progress: number;
+  isActive: boolean;
+  minCompletedStage?: number;
 }
 
-// ─── Component ──────────────────────────────────────────────────────────────
+export function ProcessPipeline({ taskStatus, message, progress, isActive, minCompletedStage = 0 }: ProcessPipelineProps) {
+  const status = taskStatus.toUpperCase();
+  const complete = status === "COMPLETED";
+  const failed = status === "FAILED";
+  const waiting = status === "WAITING_FOR_USER";
+  const percent = complete ? 100 : Math.round(Math.max(0, Math.min(100, progress || 0)));
+  const reportedIndex = getStageIndex(status, message, percent);
+  const [highestStageIndex, setHighestStageIndex] = useState(minCompletedStage);
+  const stageIndex = Math.min(stages.length - 1, Math.max(reportedIndex, minCompletedStage, highestStageIndex));
 
-export const ProcessPipeline = ({
-    taskStatus,
-    message,
-    progress,
-    isActive,
-    minCompletedStage,
-}: ProcessPipelineProps) => {
-    // High-water-mark: pipeline NEVER goes backwards
-    const [highestStageIndex, setHighestStageIndex] = useState<number>(minCompletedStage ?? 0);
+  useEffect(() => {
+    setHighestStageIndex(isActive ? stageIndex : minCompletedStage);
+  }, [stageIndex, isActive, minCompletedStage]);
 
-    useEffect(() => {
-        if (!isActive) return;
-        const isComplete = taskStatus?.toUpperCase() === "COMPLETED";
-        if (isComplete) {
-            setHighestStageIndex(STAGE_DEFINITIONS.length - 1);
-            return;
-        }
-        const rawStageId = resolveCurrentStage(taskStatus, message, progress);
-        const rawIndex = STAGE_INDEX_MAP[rawStageId] ?? 0;
-        setHighestStageIndex(prev => Math.max(prev, rawIndex, minCompletedStage ?? 0));
-    }, [taskStatus, message, progress, isActive, minCompletedStage]);
+  if (!isActive) return null;
 
-    const stages: PipelineStage[] = useMemo(() => {
-        if (!isActive) {
-            return STAGE_DEFINITIONS.map((s): PipelineStage => ({ ...s, status: "pending" }));
-        }
+  const stage = stages[stageIndex];
+  const StageIcon = complete ? Check : failed ? AlertCircle : stage.icon;
+  const running = !complete && !failed && !waiting;
+  const ActivityIcon = running ? Loader2 : StageIcon;
+  const title = complete ? "Your audit is ready" : failed ? "Processing stopped" : waiting ? "Ready for review" : stage.title;
+  const activityLabel = complete ? "Completed" : failed ? "Failed" : waiting ? "Awaiting review" : "Currently running";
+  const detail = message || (complete ? "Your dataset audit has finished." : failed ? "The audit could not finish." : waiting ? "Review the detected issues to continue." : "Waiting for an update from the audit.");
 
-        const isError = taskStatus?.toUpperCase() === "FAILED";
-        const isComplete = taskStatus?.toUpperCase() === "COMPLETED";
-
-        if (isComplete) {
-            return STAGE_DEFINITIONS.map((stage): PipelineStage => ({
-                ...stage,
-                status: "completed",
-            }));
-        }
-
-        return STAGE_DEFINITIONS.map((stage, i): PipelineStage => {
-            let status: StageStatus = "pending";
-            if (isError && i === highestStageIndex) {
-                status = "error";
-            } else if (i < highestStageIndex) {
-                status = "completed";
-            } else if (i === highestStageIndex) {
-                status = "active";
-            }
-            return { ...stage, status };
-        });
-    }, [taskStatus, isActive, highestStageIndex]);
-
-    // Calculate realistic overall progress
-    const displayProgress = useMemo(() => {
-        const isComplete = taskStatus?.toUpperCase() === "COMPLETED";
-        if (isComplete) return 100;
-        
-        const rawProgress = progress || 0;
-        const currentIndex = Math.max(0, highestStageIndex);
-        const totalStages = STAGE_DEFINITIONS.length; // 6
-        
-        const baseProgressPercent = (currentIndex / totalStages) * 100;
-        const remainingPercent = 100 - baseProgressPercent;
-        const additionalProgress = (rawProgress / 100) * remainingPercent;
-        
-        return Math.min(99, Math.floor(baseProgressPercent + additionalProgress));
-    }, [progress, taskStatus, highestStageIndex]);
-
-    if (!isActive) return null;
-
-    const isComplete = taskStatus?.toUpperCase() === "COMPLETED";
-    
-    // Find the currently active or recently active stage for the status banner
-    const activeStage = stages.find(s => s.status === "active" || s.status === "error") 
-        || (isComplete ? stages[stages.length - 1] : stages[0]);
-
-    return (
-        <m.div
-            className="w-full mb-8"
-            initial={{ opacity: 0, y: -15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            transition={{ duration: 0.35, ease: "easeOut" }}
-        >
-            <div className="bg-card border border-border rounded-lg overflow-hidden flex flex-col">
-                
-                {/* Header Section */}
-                <div className="px-6 pt-5 pb-4 border-b border-border flex items-center justify-between bg-muted">
-                    <div className="flex items-center gap-3">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary border border-primary/20">
-                            {isComplete ? (
-                                <CheckCircle2 className="w-4 h-4 text-success" />
-                            ) : (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                            )}
-                        </div>
-                        <div>
-                            <h3 className="text-sm font-display font-bold tracking-tight text-foreground">Processing your dataset</h3>
-                            <p className="text-xs text-muted-foreground mt-0.5 font-sans">
-                                AI is analyzing and generating insights
-                            </p>
-                        </div>
-                    </div>
-                    <div className="flex text-right" role="progressbar" aria-label="Dataset processing"
-                        aria-valuemin={0} aria-valuemax={100} aria-valuenow={displayProgress}>
-                        <span className="text-2xl font-display font-semibold tracking-tight tabular-nums text-foreground">
-                            {displayProgress}
-                            <span className="text-sm text-muted-foreground ml-0.5 font-mono">%</span>
-                        </span>
-                    </div>
-                </div>
- 
-                {/* Pipeline Stepper (Desktop) */}
-                <div className="px-6 py-6 overflow-x-auto hidden md:block hide-scrollbar">
-                    <SaaSStepper stages={stages} />
-                </div>
-                
-                {/* Vertical Stepper (Mobile) */}
-                <div className="px-6 py-6 block md:hidden">
-                    <VerticalStepper stages={stages} />
-                </div>
- 
-                {/* Live Status Subtext Line */}
-                <div className="border-t border-border bg-muted px-6 py-3.5 flex items-center gap-3 font-sans">
-                    {/* Live indicator */}
-                    {!isComplete && (
-                        <Loader2 className="w-3.5 h-3.5 text-primary animate-spin shrink-0" />
-                    )}
-                    {isComplete && (
-                         <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
-                    )}
-                    
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between w-full gap-1 sm:gap-4">
-                        <div className="flex items-center gap-2 text-sm">
-                            <span className="font-display font-bold text-foreground">
-                                {isComplete ? "Completed" : "Currently running:"}
-                            </span>
-                            <span className="break-words text-xs text-muted-foreground" role="status">
-                                {message || `processing ${activeStage.label.toLowerCase()}…`}
-                            </span>
-                        </div>
-                        
-                        {!isComplete && (
-                            <span className="text-xs font-mono text-muted-foreground/60 shrink-0">
-                                please wait…
-                            </span>
-                        )}
-                    </div>
-                </div>
- 
+  return (
+    <>
+      <section className="processing-panel overflow-hidden rounded-xl border border-border bg-card">
+        <header className="grid gap-4 p-4 sm:px-6 sm:py-5">
+          <div className="flex items-start gap-3">
+            <span className={cn("grid size-10 shrink-0 place-items-center rounded-md", failed ? "bg-destructive/10 text-destructive" : "bg-accent text-accent-foreground")}>
+              <StageIcon className="size-5" aria-hidden="true" />
+            </span>
+            <div className="grid min-w-0 gap-1">
+              <h3 className="text-xl font-bold leading-tight tracking-tight text-foreground sm:text-2xl">{title}</h3>
+              <p className="break-words text-sm leading-relaxed text-muted-foreground">{detail}</p>
             </div>
-        </m.div>
-    );
-};
-
-// ─── SaaS Stepper Components (Desktop) ──────────────────────────────────────
-
-function SaaSStepper({ stages }: { stages: PipelineStage[] }) {
-    return (
-        <div className="flex items-center min-w-max w-full">
-            {stages.map((stage, i) => {
-                const isLast = i === stages.length - 1;
-                return (
-                    <div key={stage.id} className={`flex items-center ${isLast ? "flex-none" : "flex-1"}`}>
-                        <StepNode stage={stage} />
-                        
-                        {/* Connector Line */}
-                        {!isLast && (
-                            <div className="flex-1 shrink-0 px-3">
-                                <div className="h-[2px] w-full rounded-full bg-muted/40 relative overflow-hidden">
-                                    <m.div
-                                        className="absolute inset-y-0 left-0 w-full bg-primary origin-left"
-                                        initial={{ scaleX: 0 }}
-                                        animate={{
-                                            scaleX: getConnectorScale(stage.status, stages[i + 1]?.status),
-                                        }}
-                                        transition={{ duration: 0.6, ease: "easeInOut" }}
-                                    />
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                );
-            })}
-        </div>
-    );
-}
-
-// ─── StepNode Component ──────────────────────────────────────────────────────
-
-function StepNode({ stage }: { stage: PipelineStage }) {
-    const isCompleted = stage.status === "completed";
-    const isActive = stage.status === "active";
-    const isError = stage.status === "error";
-
-    return (
-        <div className="flex items-center gap-2 shrink-0">
-            {/* Status Indicator */}
-            <div className="relative flex items-center justify-center w-6 h-6 shrink-0">
-                <AnimatePresence mode="popLayout">
-                    {isCompleted && (
-                        <m.div
-                            key="completed"
-                            initial={{ scale: 0.5, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            className="text-success bg-success/10 rounded-full p-0.5"
-                        >
-                            <CheckCircle2 className="w-4 h-4" />
-                        </m.div>
-                    )}
-                    {isActive && (
-                        <m.div
-                            key="active"
-                            initial={{ scale: 0.5, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            className="relative flex items-center justify-center"
-                        >
-                            <div className="absolute inset-0 rounded-full bg-primary/20 blur-sm" />
-                            <div className="w-2.5 h-2.5 rounded-full bg-primary relative z-10" />
-                        </m.div>
-                    )}
-                    {isError && (
-                        <m.div
-                            key="error"
-                            initial={{ scale: 0.5, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            className="w-2.5 h-2.5 rounded-full bg-destructive"
-                        />
-                    )}
-                    {stage.status === "pending" && (
-                        <m.div
-                            key="pending"
-                            initial={{ scale: 0.5, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            className="w-2 h-2 rounded-full border border-muted-foreground/30"
-                        />
-                    )}
-                </AnimatePresence>
+          </div>
+          <div role="progressbar" aria-label="Dataset processing" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+            <div className="mb-1.5 flex items-baseline justify-between gap-3" aria-hidden="true">
+              <span className="text-xs font-medium text-muted-foreground">Overall progress</span>
+              <span className="font-mono text-2xl font-semibold leading-none tracking-tight text-brand tabular-nums">
+                {percent}<span className="ml-0.5 text-xs">%</span>
+              </span>
             </div>
-
-            {/* Label & Icon */}
-            <div className={`flex items-center gap-1.5 transition-colors duration-300
-                ${isCompleted ? "text-success font-medium" :
-                  isActive ? "text-foreground font-display font-bold" :
-                  isError ? "text-destructive font-semibold" :
-                  "text-muted-foreground/60 font-medium"}
-            `}>
-                <span className="text-sm tracking-tight">{stage.label}</span>
+            <div className="h-2 overflow-hidden rounded-sm bg-secondary" aria-hidden="true">
+              <div className={cn("h-full origin-left rounded-sm transition-transform duration-500 motion-reduce:transition-none", failed ? "bg-destructive" : "bg-primary")} style={{ transform: `scaleX(${percent / 100})` }} />
             </div>
+          </div>
+        </header>
+
+        <ol aria-label="Audit stages" className="grid grid-cols-3 gap-1.5 border-t border-border bg-muted/50 p-2 sm:grid-cols-6 sm:gap-2 sm:px-4 sm:py-3">
+          {stages.map((step, index) => {
+            const done = complete || index < stageIndex;
+            const current = !complete && index === stageIndex;
+            const error = current && failed;
+            const Icon = done ? Check : error ? AlertCircle : step.icon;
+            return (
+              <li key={step.id} aria-current={current ? "step" : undefined} className={cn(
+                "flex min-w-0 flex-col items-center justify-center gap-1 rounded-md border px-1 py-2 text-xs font-medium transition-colors motion-reduce:transition-none sm:flex-row sm:gap-1.5",
+                error ? "border-destructive/30 bg-destructive/10 text-destructive" :
+                  current ? "border-brand/25 bg-accent text-accent-foreground" :
+                    done ? "border-transparent text-success" : "border-transparent text-muted-foreground",
+              )}>
+                <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{step.label}<span className="sr-only">{done ? " completed" : error ? " failed" : current ? " current" : " pending"}</span></span>
+              </li>
+            );
+          })}
+        </ol>
+
+        <div role="status" aria-atomic="true" className="flex items-start gap-2.5 border-t border-border bg-muted/50 px-4 py-3 text-sm sm:px-6">
+          <ActivityIcon className={cn("mt-0.5 size-4 shrink-0", failed ? "text-destructive" : "text-brand", running && "motion-safe:animate-spin")} aria-hidden="true" />
+          <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
+            <span className="font-semibold text-foreground">{activityLabel}</span>
+            <span className="min-w-0 break-words text-muted-foreground">{detail}</span>
+          </div>
         </div>
-    );
-}
+      </section>
 
-// ─── Vertical Stepper (Mobile) ──────────────────────────────────────────────
-
-function VerticalStepper({ stages }: { stages: PipelineStage[] }) {
-    return (
-        <div className="flex flex-col gap-0 w-full relative">
-            <div className="absolute left-[11px] top-3 bottom-5 w-[2px] bg-muted/40 rounded-full" />
-            
-            {stages.map((stage, i) => {
-                const isLast = i === stages.length - 1;
-                const isCompleted = stage.status === "completed";
-                const isActive = stage.status === "active";
-                const isError = stage.status === "error";
-
-                return (
-                    <div key={stage.id} className="flex flex-col">
-                        <div className="flex items-center gap-4 py-2 relative z-10">
-                            {/* Vertical Status Indicator */}
-                            <div className="relative flex items-center justify-center w-6 h-6 shrink-0 bg-card rounded-full">
-                                {isCompleted && (
-                                    <div className="text-success bg-success/10 rounded-full p-0.5 duration-200">
-                                        <CheckCircle2 className="w-4 h-4" />
-                                    </div>
-                                )}
-                                {isActive && (
-                                    <div className="relative flex items-center justify-center">
-                                        <div className="absolute inset-0 rounded-full bg-primary/20 blur-sm" />
-                                        <div className="w-2.5 h-2.5 rounded-full bg-primary relative z-10" />
-                                    </div>
-                                )}
-                                {isError && (
-                                    <div className="w-2.5 h-2.5 rounded-full bg-destructive" />
-                                )}
-                                {stage.status === "pending" && (
-                                    <div className="w-2 h-2 rounded-full border border-muted-foreground/30 bg-card" />
-                                )}
-                            </div>
-
-                             <span className={`text-sm tracking-tight transition-colors duration-300
-                                ${isCompleted ? "text-success font-medium" :
-                                isActive ? "text-foreground font-display font-bold" :
-                                isError ? "text-destructive font-semibold" :
-                                "text-muted-foreground/60 font-medium"}
-                            `}>
-                                {stage.label}
-                            </span>
-                        </div>
-                        
-                        {/* Fill line for mobile */}
-                        {!isLast && (
-                            <div className="ml-[11px] h-6 w-[2px] relative -mt-2 -mb-2 z-0 overflow-hidden">
-                                <m.div
-                                    className="absolute inset-x-0 top-0 h-full bg-primary origin-top"
-                                    initial={{ scaleY: 0 }}
-                                    animate={{ scaleY: getConnectorScale(stage.status, stages[i + 1]?.status) }}
-                                    transition={{ duration: 0.6, ease: "easeInOut" }}
-                                />
-                            </div>
-                        )}
-                    </div>
-                );
-            })}
-        </div>
-    );
-}
-
-// Helper to determine scale factor of the connector line
-function getConnectorScale(currentStatus: StageStatus, nextStatus?: StageStatus): number {
-    if (!nextStatus) return 0;
-    if (currentStatus === "completed" && (nextStatus === "completed" || nextStatus === "active")) {
-        return 1;
-    }
-    if (currentStatus === "active") {
-        return 0.5;
-    }
-    return 0;
+      <PipelineIllustration stage={stage.id} running={running} renderingPdf={stage.id === "report" && percent >= 95} />
+    </>
+  );
 }

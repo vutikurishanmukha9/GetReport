@@ -260,9 +260,11 @@ export function useDuckDBStudio({
     (targetSql: string): DataRow | undefined => {
       const keys = extractSqlTemplateParams(targetSql);
       if (keys.length === 0) return undefined;
+      const missing = keys.filter((key) => !Object.prototype.hasOwnProperty.call(paramValues, key));
+      if (missing.length > 0) throw new Error(`Enter a value for ${missing.join(", ")} before running this query.`);
       const bound: DataRow = {};
       for (const k of keys) {
-        bound[k] = coerceParamValue(paramValues[k] ?? "");
+        bound[k] = coerceParamValue(paramValues[k]);
       }
       return bound;
     },
@@ -576,6 +578,7 @@ export function useDuckDBStudio({
   );
   const resolvedDatasetName = activeDatasetMeta?.filename || initialDatasetName || "dataset";
   const activeTableMeta = sqlSchema?.tables?.[0];
+  const activeInfo = selectedTaskId === initialTaskId ? info : undefined;
   const resolvedRowCount =
     activeTableMeta && Number.isFinite(activeTableMeta.row_count)
       ? activeTableMeta.row_count
@@ -585,10 +588,10 @@ export function useDuckDBStudio({
     if (activeTableMeta && Array.isArray(activeTableMeta.columns) && activeTableMeta.columns.length > 0) {
       return activeTableMeta.columns;
     }
-    if (info?.columns) {
-      return info.columns.map((col) => ({
+    if (activeInfo?.columns) {
+      return activeInfo.columns.map((col) => ({
         name: col,
-        type: info.dtypes?.[col] || "VARCHAR",
+        type: activeInfo.dtypes?.[col] || "VARCHAR",
         nullable: true,
         sample_values: [],
       }));
@@ -603,11 +606,11 @@ export function useDuckDBStudio({
       }));
     }
     return [];
-  }, [activeTableMeta, info, activeDatasetMeta]);
+  }, [activeTableMeta, activeInfo, activeDatasetMeta]);
 
   const contextualRecipes = useMemo(
-    () => buildSqlRecipes(schemaColumnsList, activeTableMeta?.table_name || "dataset", info),
-    [schemaColumnsList, info, activeTableMeta],
+    () => buildSqlRecipes(schemaColumnsList, activeTableMeta?.table_name || "dataset", activeInfo),
+    [schemaColumnsList, activeInfo, activeTableMeta],
   );
 
   const numericResultCols = useMemo(() => {

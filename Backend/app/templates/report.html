@@ -367,19 +367,16 @@
             </thead>
             <tbody>
                 {% for metric in ba %}
+                {% set is_percent = 'Score' in metric.get('metric', '') %}
+                {% set before = metric.get('before') %}
+                {% set after = metric.get('after') %}
+                {% set delta = metric.get('delta') %}
                 <tr>
                     <td class="text-bold">{{ metric.get('metric', '—') }}</td>
-                    <td class="num-col">{{ metric.get('before', '—') }}</td>
-                    <td class="num-col">{{ metric.get('after', '—') }}</td>
+                    <td class="num-col">{{ before if before is not none else '-' }}{% if is_percent and before is not none %}%{% endif %}</td>
+                    <td class="num-col">{{ after if after is not none else '-' }}{% if is_percent and after is not none %}%{% endif %}</td>
                     <td class="num-col">
-                        {% set delta = metric.get('delta', 0) %}
-                        {% if delta > 0 %}
-                        <span class="priority-low">+{{ delta }}</span>
-                        {% elif delta < 0 %}
-                        <span class="priority-high">{{ delta }}</span>
-                        {% else %}
-                        <span class="text-muted">—</span>
-                        {% endif %}
+                        {%- if delta is number -%}{{ '+' if delta > 0 else '' }}{{ delta }}{{ ' pp' if is_percent else '' }}{%- else -%}-{%- endif -%}
                     </td>
                 </tr>
                 {% endfor %}

@@ -1,6 +1,7 @@
 import polars as pl
 import pytest
 from app.services.auto_suggestion_engine import (
+    apply_suggestion,
     generate_comprehensive_suggestions,
     detect_masked_null_suggestions,
     detect_dirty_numeric_suggestions,
@@ -8,6 +9,14 @@ from app.services.auto_suggestion_engine import (
     detect_text_hygiene_suggestions,
 )
 from app.services.data_processing import inspect_dataset, clean_data
+
+
+def test_cast_boolean_is_idempotent_after_an_approved_rule_converts_the_column():
+    df = pl.DataFrame({"alt_flag": [True, False, None]})
+
+    result = apply_suggestion(df, {"action": "cast_boolean", "column": "alt_flag"})
+
+    assert result.equals(df)
 
 
 def test_detect_masked_nulls_and_remediation():

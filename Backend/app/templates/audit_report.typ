@@ -619,19 +619,20 @@
       ba.map(r => {
       let delta = r.at("delta", default: 0)
       let is-pct = r.at("metric", default: "").contains("Score")
+      let unit = if is-pct { [ pp] } else { [] }
       let dtxt = if type(delta) not in (int, float) {
         [—]
       } else if delta > 0 {
-        text(fill: c-good, weight: "semibold")[+#fmt-num(delta)]
+        [+#fmt-num(delta)#unit]
       } else if delta < 0 {
-        text(fill: c-bad, weight: "semibold")[−#fmt-num(calc.abs(delta))]
+        [-#fmt-num(calc.abs(delta))#unit]
       } else {
-        text(fill: c-mute)[—]
+        [0#unit]
       }
         (
           b(r.at("metric", default: "—")),
-          if is-pct { fmt-pct(r.at("before", default: none)) } else { fmt-num(r.at("before", default: none)) },
-          if is-pct { fmt-pct(r.at("after", default: none)) } else { fmt-num(r.at("after", default: none)) },
+          if is-pct { fmt-pct(r.at("before", default: none), digits: 2) } else { fmt-num(r.at("before", default: none)) },
+          if is-pct { fmt-pct(r.at("after", default: none), digits: 2) } else { fmt-num(r.at("after", default: none)) },
           dtxt
         )
       }),

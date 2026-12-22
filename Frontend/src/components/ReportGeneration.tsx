@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import {
   Activity,
+  ArrowLeftRight,
   BarChart3,
   Download,
   FileText,
@@ -17,6 +18,7 @@ import type { AppStep } from "@/pages/Workspace";
 import type {
   AnalysisResult,
   Charts,
+  ComparisonReport,
   DatasetInfo,
   InsightResult,
 } from "@/types/api";
@@ -33,6 +35,7 @@ import {
 import { useReportPdfFlow } from "./report-tabs/useReportPdfFlow";
 import { ReportHeroBanner } from "./report-tabs/ReportHeroBanner";
 import { OverviewTab } from "./report-tabs/OverviewTab";
+import { BeforeAfterTab } from "./report-tabs/BeforeAfterTab";
 import { VisualChartsTab } from "./report-tabs/VisualChartsTab";
 import { TrustLedgerTab } from "./report-tabs/TrustLedgerTab";
 import { StatisticalAuditTab } from "./report-tabs/StatisticalAuditTab";
@@ -46,6 +49,8 @@ interface ReportGenerationProps {
   taskId: string | null;
   filename: string;
   info: DatasetInfo;
+  comparison?: ComparisonReport;
+  columnNames?: Record<string, string>;
   analysis: AnalysisResult;
   charts: Charts;
   insights: InsightResult;
@@ -122,6 +127,8 @@ export const ReportGeneration = ({
   taskId,
   filename,
   info,
+  comparison,
+  columnNames,
   analysis,
   charts,
   insights: _insights,
@@ -205,6 +212,11 @@ export const ReportGeneration = ({
             <span>Overview</span>
           </TabsTrigger>
 
+          <TabsTrigger value="before-after" className={MAIN_TAB_TRIGGER_CLASS}>
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Before &amp; after</span>
+          </TabsTrigger>
+
           <TabsTrigger value="charts" className={MAIN_TAB_TRIGGER_CLASS}>
             <TrendingUp className="h-3.5 w-3.5 shrink-0" />
             <span>Visual Analytics</span>
@@ -240,6 +252,10 @@ export const ReportGeneration = ({
 
         <TabsContent value="overview" className="space-y-8 duration-300">
           <OverviewTab info={info} confidence={confidence} />
+        </TabsContent>
+
+        <TabsContent value="before-after" className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+          <BeforeAfterTab key={taskId} comparison={comparison} columnNames={columnNames} taskId={taskId} />
         </TabsContent>
 
         <TabsContent value="charts" className="space-y-6 duration-300">

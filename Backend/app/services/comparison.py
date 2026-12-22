@@ -36,10 +36,12 @@ class ColumnComparison:
     dtype_after: str
     metrics: List[QualityMetric]
     warnings_resolved: int = 0
+    column_before: str | None = None
     
     def to_dict(self) -> Dict[str, Any]:
         return {
             "column": self.column,
+            "column_before": self.column_before,
             "dtype_before": self.dtype_before,
             "dtype_after": self.dtype_after,
             "metrics": [asdict(m) for m in self.metrics],
@@ -57,12 +59,20 @@ class DatasetComparison:
     uniqueness_score_before: float
     uniqueness_score_after: float
     column_changes: Dict[str, ColumnComparison] = field(default_factory=dict)
+    missing_cells: tuple[int, int] = (0, 0)
+    duplicate_rows: tuple[int, int] = (0, 0)
+    removed_columns: dict[str, str] = field(default_factory=dict)
+    added_columns: dict[str, str] = field(default_factory=dict)
     
     def to_dict(self) -> Dict[str, Any]:
+        missing_before, missing_after = self.missing_cells
+        duplicates_before, duplicates_after = self.duplicate_rows
         return {
             "summary": {
                 "rows": {"before": self.rows_before, "after": self.rows_after, "delta": self.rows_after - self.rows_before},
                 "cols": {"before": self.cols_before, "after": self.cols_after, "delta": self.cols_after - self.cols_before},
+                "missing": {"before": missing_before, "after": missing_after, "delta": missing_after - missing_before},
+                "duplicates": {"before": duplicates_before, "after": duplicates_after, "delta": duplicates_after - duplicates_before},
                 "completeness": {
                     "before": round(self.completeness_score_before, 2),
                     "after": round(self.completeness_score_after, 2),
@@ -74,68 +84,28 @@ class DatasetComparison:
                     "delta": round(self.uniqueness_score_after - self.uniqueness_score_before, 2)
                 }
             },
-            "columns": {k: v.to_dict() for k, v in self.column_changes.items()}
+            "columns": {k: v.to_dict() for k, v in self.column_changes.items()},
+            "removed_columns": self.removed_columns,
+            "added_columns": self.added_columns,
         }
 
 class ComparisonService:
     
-    def compare(self, df_before: pl.DataFrame, df_after: pl.DataFrame) -> DatasetComparison:
+    def compare(
+        self, df_before: pl.DataFrame, df_after: pl.DataFrame, *,
+        column_names: dict[str, str] | None = None, schema_verified: bool = True,
+    ) -> DatasetComparison:
         """
         Compare two dataframes and return a comprehensive comparison report.
         """
-        rows_before = df_before.height if df_before is not None else 0
-        cols_before = df_before.width if df_before is not None else 0
-        
-        rows_after = df_after.height if df_after is not None else 0
-        cols_after = df_after.width if df_after is not None else 0
-
-        if rows_before == 0 or cols_before == 0:
-            logger.warning("Original dataframe has 0 rows or 0 columns, skipping detailed comparison")
-            return DatasetComparison(
-                rows_before=rows_before,
-                rows_after=rows_after,
-                cols_before=cols_before,
-                cols_after=cols_after,
-                completeness_score_before=0.0,
-                completeness_score_after=0.0,
-                uniqueness_score_before=0.0,
-                uniqueness_score_after=0.0,
-            )
-
-        if rows_after == 0 or cols_after == 0:
-            logger.warning("Cleaned dataframe has 0 rows or 0 columns, skipping column-level comparisons")
-            nulls_before = int(df_before.null_count().sum_horizontal()[0]) if cols_before > 0 else 0
-            total_cells_before = rows_before * cols_before
-            comp_before = ((total_cells_before - nulls_before) / total_cells_before * 100) if total_cells_before > 0 else 0
-            unique_rows_before = df_before.n_unique()
-            unique_score_before = (unique_rows_before / rows_before * 100) if rows_before > 0 else 0
-
-            return DatasetComparison(
-                rows_before=rows_before,
-                rows_after=rows_after,
-                cols_before=cols_before,
-                cols_after=cols_after,
-                completeness_score_before=comp_before,
-                completeness_score_after=0.0,
-                uniqueness_score_before=unique_score_before,
-                uniqueness_score_after=0.0,
-            )
-
-        # 1. Dataset Level Stats
-        nulls_before = int(df_before.null_count().sum_horizontal()[0]) if cols_before > 0 else 0
-        total_cells_before = rows_before * cols_before
-        comp_before = ((total_cells_before - nulls_before) / total_cells_before * 100) if total_cells_before > 0 else 0
-
-        nulls_after = int(df_after.null_count().sum_horizontal()[0]) if cols_after > 0 else 0
-        total_cells_after = rows_after * cols_after
-        comp_after = ((total_cells_after - nulls_after) / total_cells_after * 100) if total_cells_after > 0 else 0
-
-        # Uniqueness (Approximate for speed if needed, but unique() is fast enough usually)
-        unique_rows_before = df_before.n_unique()
-        unique_score_before = (unique_rows_before / rows_before * 100) if rows_before > 0 else 0
-
-        unique_rows_after = df_after.n_unique()
-        unique_score_after = (unique_rows_after / rows_after * 100) if rows_after > 0 else 0
+        if df_before is None:
+            df_before = pl.DataFrame()
+        if df_after is None:
+            df_after = pl.DataFrame()
+        rows_before, cols_before = df_before.shape
+        rows_after, cols_after = df_after.shape
+        nulls_before, comp_before, unique_before = self._measure(df_before)
+        nulls_after, comp_after, unique_after = self._measure(df_after)
 
         comparison = DatasetComparison(
             rows_before=rows_before,
@@ -144,32 +114,33 @@ class ComparisonService:
             cols_after=cols_after,
             completeness_score_before=comp_before,
             completeness_score_after=comp_after,
-            uniqueness_score_before=unique_score_before,
-            uniqueness_score_after=unique_score_after
+            uniqueness_score_before=unique_before / rows_before * 100 if rows_before and cols_before else 0.0,
+            uniqueness_score_after=unique_after / rows_after * 100 if rows_after and cols_after else 0.0,
+            missing_cells=(nulls_before, nulls_after),
+            duplicate_rows=(rows_before - unique_before, rows_after - unique_after),
         )
-        
-        # 2. Column Level Stats
-        # We map columns by name where possible. 
-        # Note: clean_data ensures standard snake_case names. We should try to map original to new if renamed.
-        # For simplicity, we assume comparative analysis usually happens on the "snake_cased" version of before vs after
-        # IF the before df is the raw load, we might need to normalize its names first to match.
-        
-        # Normalizing names of df_before for accurate column mapping
-        df_before_norm = self._normalize_columns(df_before)
+        if not schema_verified:
+            return comparison
+        if column_names is None:
+            from app.services.data_processing import _build_unique_snake_columns
 
-        common_cols = set(df_before_norm.columns) & set(df_after.columns)
-        
-        for col in common_cols:
-            col_comp = self._compare_column(df_before_norm[col], df_after[col], col)
-            comparison.column_changes[col] = col_comp
-            
+            column_names = _build_unique_snake_columns(df_before.columns)
+        pairs = {before: after for before, after in column_names.items() if before in df_before.schema and after in df_after.schema}
+        comparison.removed_columns = {name: str(dtype) for name, dtype in df_before.schema.items() if name not in pairs}
+        mapped_after = set(pairs.values())
+        comparison.added_columns = {name: str(dtype) for name, dtype in df_after.schema.items() if name not in mapped_after}
+        for before, after in pairs.items():
+            column = self._compare_column(df_before[before], df_after[after], after)
+            column.column_before = before
+            comparison.column_changes[after] = column
         return comparison
 
-    def _normalize_columns(self, df: pl.DataFrame) -> pl.DataFrame:
-        from app.services.data_processing import _build_unique_snake_columns
-
-        new_names = _build_unique_snake_columns(df.columns)
-        return df.rename(new_names)
+    @staticmethod
+    def _measure(df: pl.DataFrame) -> tuple[int, float, int]:
+        if not df.height or not df.width:
+            return 0, 0.0, 0
+        nulls = int(df.null_count().sum_horizontal().item())
+        return nulls, (1 - nulls / (df.height * df.width)) * 100, df.n_unique()
 
     def _compare_column(self, s_before: pl.Series, s_after: pl.Series, col_name: str) -> ColumnComparison:
         metrics = []
@@ -206,8 +177,8 @@ class ComparisonService:
     def _make_metric(self, name: str, before: float, after: float, lower_is_better: Optional[bool]) -> QualityMetric:
         # Check for NaN/None and handle gracefully
         import math
-        if before is None or math.isnan(before): before = 0.0
-        if after is None or math.isnan(after): after = 0.0
+        if before is None or not math.isfinite(before): before = 0.0
+        if after is None or not math.isfinite(after): after = 0.0
         
         delta = after - before
         
