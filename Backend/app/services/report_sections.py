@@ -286,60 +286,24 @@ def _build_comparison_section(
     meta: ReportMetadata,
 ) -> list[Flowable]:
     """Build the Data Quality Improvement section (Before vs After)."""
-    comp = analysis_results.get("comparison_report")
-    if not comp:
+    from app.services.report_normalizer import extract_before_after_metrics, format_comparison_values
+
+    metrics = extract_before_after_metrics(analysis_results.get("cleaning_report"), analysis_results.get("comparison_report"))
+    if not metrics:
         meta.sections_skipped.append({"section": "Quality Comparison", "reason": "No comparison data."})
         return []
 
     story: list[Flowable] = []
-    story.append(Paragraph("Data Quality Improvement", styles["SectionHeading"]))
+    story.append(Paragraph("Cleaning impact", styles["SectionHeading"]))
     story.append(Paragraph(
         "Impact assessment showing data quality metrics before and after cleaning.",
         styles["Body"]
     ))
     story.append(Spacer(1, 0.1 * inch))
 
-    summary = comp.get("summary", {})
-    if summary:
-        comp_before = summary.get("completeness", {}).get("before", 0)
-        comp_after = summary.get("completeness", {}).get("after", 0)
-        comp_delta = summary.get("completeness", {}).get("delta", 0)
-        uniq_before = summary.get("uniqueness", {}).get("before", 0)
-        uniq_after = summary.get("uniqueness", {}).get("after", 0)
-        uniq_delta = summary.get("uniqueness", {}).get("delta", 0)
-
-        def color_delta(val, suffix="%"):
-            color = "#16a34a" if val > 0 else "#dc2626" if val < 0 else "#6b7280"
-            sign = "+" if val > 0 else ""
-            return f"<font color='{color}'><b>{sign}{val}{suffix}</b></font>"
-
-        table_data = [
-            ["Metric", "Before", "After", "Net Delta"],
-            ["Completeness Score", f"{comp_before}%", f"{comp_after}%", color_delta(comp_delta)],
-            ["Uniqueness Score", f"{uniq_before}%", f"{uniq_after}%", color_delta(uniq_delta)],
-            ["Rows", f"{summary.get('rows', {}).get('before')}", f"{summary.get('rows', {}).get('after')}",
-             color_delta(summary.get('rows', {}).get('delta', 0), "")],
-        ]
-        story.append(_build_styled_table(table_data))
-        story.append(Spacer(1, 0.15 * inch))
-
-        cols = comp.get("columns", {})
-        improved_cols = []
-        for col_name, data in cols.items():
-            for m in data.get("metrics", []):
-                if m["metric"] == "missing_count" and m["delta"] < 0:
-                    improved_cols.append((col_name, abs(m["delta"])))
-
-        # Only advertise recovered columns if net completeness did not drop
-        if improved_cols and comp_after >= comp_before:
-            improved_cols.sort(key=lambda x: x[1], reverse=True)
-            top_Improvements = improved_cols[:5]
-            story.append(Paragraph("<b>Top Recovered Columns</b> (Missing Values Fixed)", styles["TableCaption"]))
-            story.append(Spacer(1, 0.05 * inch))
-            imp_data = [["Column", "Missing Values Fixed"]]
-            for col, count in top_Improvements:
-                imp_data.append([col, f"{int(count)}"])
-            story.append(_build_styled_table(imp_data, col_widths=[4.0 * inch, 2.0 * inch]))
+    table_data = [["Metric", "Before", "After", "Change"]]
+    table_data.extend([metric.get("metric", "-"), *format_comparison_values(metric)] for metric in metrics)
+    story.append(_build_styled_table(table_data))
 
     story.extend(_divider())
     meta.sections_included.append("Quality Comparison")

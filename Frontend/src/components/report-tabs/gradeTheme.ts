@@ -80,6 +80,7 @@ export function getSealGradeConfig(grade: string): SealGradeConfig {
 
 const VALID_MAIN_TABS = new Set([
   "overview",
+  "before-after",
   "charts",
   "ledger",
   "stats",

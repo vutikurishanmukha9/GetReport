@@ -7,11 +7,26 @@ logarithmic scaling, and percentile normalization.
 from __future__ import annotations
 import math
 import logging
+from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 import numpy as np
 import polars as pl
 
 logger = logging.getLogger(__name__)
+
+
+def _plot_value(value: Any) -> Any:
+    """Return a JSON-safe scalar for a chart axis."""
+    if isinstance(value, Decimal):
+        value = float(value) if value.is_finite() else None
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    return str(value)
 
 
 class HiPlotDimensionType:
@@ -80,7 +95,6 @@ class HiPlotDataService:
                     min_v = float(np.min(arr))
                     max_v = float(np.max(arr))
                     mean_v = float(np.mean(arr))
-                    std_v = float(np.std(arr))
 
                 # Check for heavy positive skew / dynamic range across orders of magnitude to recommend log scale
                 use_log = False
@@ -118,7 +132,10 @@ class HiPlotDataService:
                 })
 
         # Format datapoints
-        datapoints = sample_df.select([d["name"] for d in dimensions]).to_dicts()
+        datapoints = [
+            {column: _plot_value(value) for column, value in row.items()}
+            for row in sample_df.select([d["name"] for d in dimensions]).iter_rows(named=True)
+        ]
 
         return {
             "total_rows": total_rows,

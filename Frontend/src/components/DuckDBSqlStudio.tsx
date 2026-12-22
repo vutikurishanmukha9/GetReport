@@ -198,10 +198,12 @@ export const DuckDBSqlStudio: React.FC<DuckDBSqlStudioProps> = (props) => {
         savedQueries={studio.savedQueries}
         history={studio.queryHistory}
         onInsertSnippet={studio.insertSnippetAtCursor}
-        onLoadAndRunSql={(sql, markSaved) => {
+        onLoadAndRunSql={(sql, markSaved, autoRun = true) => {
           studio.setSqlQuery(sql);
           studio.setIsSavedSql(markSaved);
-          void studio.executeSql(sql);
+          if (autoRun) {
+            void studio.executeSql(sql);
+          }
         }}
         onRunAction={(action) => {
           if (action === "run") void studio.executeSql();

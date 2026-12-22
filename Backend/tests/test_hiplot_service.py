@@ -1,4 +1,4 @@
-import pytest
+import json
 from datetime import datetime, timedelta
 import polars as pl
 from app.services.hiplot_service import HiPlotDataService, HiPlotDimensionType
@@ -34,3 +34,14 @@ def test_prepare_hiplot_payload():
 
     assert len(payload["datapoints"]) == 50
     assert "age" in payload["datapoints"][0]
+
+
+def test_prepare_hiplot_payload_keeps_finite_values_and_serializes_nonfinite_cells_as_null():
+    df = pl.DataFrame({"amount": [2.5, float("nan"), float("inf"), float("-inf"), -1.5]})
+
+    payload = HiPlotDataService.prepare_hiplot_payload(df)
+
+    assert [row["amount"] for row in payload["datapoints"]] == [2.5, None, None, None, -1.5]
+    assert payload["dimensions"][0]["min"] == -1.5
+    assert payload["dimensions"][0]["max"] == 2.5
+    json.dumps(payload, allow_nan=False)

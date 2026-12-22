@@ -3,6 +3,7 @@ import type {
     IssueMutationResponse,
     ExportFormat,
     RecentDatasetItem,
+    RowComparisonResponse,
     GoldenQueryItem,
     CleaningRulesMap,
     DataRow,
@@ -355,6 +356,9 @@ export const api = {
     /**
      * Check if the PDF report is ready for download.
      */
+    getComparisonRows: (taskId: string, signal: AbortSignal) =>
+        fetchClient<RowComparisonResponse>(`/jobs/${encodeURIComponent(taskId)}/comparison/rows`, { signal, cache: "no-store" }),
+
     getReportStatus: async (taskId: string): Promise<ReportStatusResponse> => {
         return fetchClient<ReportStatusResponse>(`/jobs/${taskId}/report/status`);
     },

@@ -33,6 +33,8 @@ from app.services.analysis import analyze_dataset, build_empty_dataset_analysis,
 from app.services.analysis_config import AnalysisConfig
 from app.services.dataset_versioning import build_schema_profile, build_historical_comparison
 from app.services.comparison import comparison_service
+from app.services.row_comparison import RowComparison
+from app.services.row_comparison_cache import cache_row_preview
 from app.services.visualization import generate_charts
 from app.services.llm_insight import generate_insights, generate_insights_sync
 from app.services.report_generator import generate_pdf_report
@@ -293,6 +295,10 @@ async def resume_analysis_pipeline_task(
 
     try:
         # Step 1: Clean Data
+        if job.status == TaskStatus.WAITING_FOR_USER:
+            await title_task_manager.update_status_async(
+                task_id, TaskStatus.PROCESSING, expected_version=job.version,
+            )
         title_task_manager.update_progress(task_id, 45, "Applying cleaning rules & transformations...")
         file_path = storage.get_absolute_path(file_ref)
         if not os.path.exists(file_path):
@@ -304,10 +310,13 @@ async def resume_analysis_pipeline_task(
             effective_rules: Dict[str, Any] = dict(rules or {})
             remediation_audit: Dict[str, Any] = {}
             dag = create_dag(df, filename)
+            row_comparison = RowComparison(df)
             pre_clean_df = df
 
             if reviewed_ledger and reviewed_ledger.issues:
-                pre_clean_df, remediation_audit = apply_remediation_with_audit(df, reviewed_ledger, dag=dag)
+                pre_clean_df, remediation_audit = apply_remediation_with_audit(
+                    df, reviewed_ledger, dag=dag, row_comparison=row_comparison,
+                )
                 for col_name in remediation_audit.get("applied_columns", []):
                     if col_name:
                         effective_rules.setdefault(col_name, {"action": "skip"})
@@ -318,7 +327,7 @@ async def resume_analysis_pipeline_task(
                         effective_rules.setdefault(rej["column"], {"action": "skip"})
 
             cleaned_df, cleaning_report, transformation_dag = clean_data(
-                pre_clean_df, effective_rules, dag, filename
+                pre_clean_df, effective_rules, dag, filename, row_comparison=row_comparison,
             )
             if remediation_audit:
                 ledger_dups = int(remediation_audit.get("duplicates_removed", 0) or 0)
@@ -327,10 +336,18 @@ async def resume_analysis_pipeline_task(
                     cleaning_report.finalize()
                 cleaning_report.remediation_audit = remediation_audit
 
-            comp_report = comparison_service.compare(df, cleaned_df)
-            return cleaned_df, cleaning_report, transformation_dag, comp_report, remediation_audit
+            comp_report = comparison_service.compare(
+                df, cleaned_df, column_names=row_comparison.column_names,
+                schema_verified=row_comparison.column_names is not None,
+            )
+            try:
+                preview = row_comparison.build_preview(cleaned_df)
+            except (pl.exceptions.PolarsError, TypeError, ValueError, OverflowError):
+                logger.warning("Row comparison examples unavailable for task %s", task_id)
+                preview = None
+            return cleaned_df, cleaning_report, transformation_dag, comp_report, remediation_audit, preview
 
-        cleaned_df, cleaning_report, transformation_dag, comparison_report, remediation_audit = await asyncio.to_thread(
+        cleaned_df, cleaning_report, transformation_dag, comparison_report, remediation_audit, row_preview = await asyncio.to_thread(
             _clean_and_compare_worker, df
         )
         del df
@@ -507,6 +524,13 @@ async def resume_analysis_pipeline_task(
 
         pdf_path, report_file_ref = await asyncio.to_thread(_compile_pdf)
 
+        preview_reference = None
+        if row_preview is not None:
+            try:
+                preview_reference = await cache_row_preview(task_id, row_preview, ctx.get("redis"))
+            except Exception:
+                logger.warning("Could not cache masked row examples for task %s", task_id)
+
         # Assemble final result
         final_result = {
             "filename": filename,
@@ -521,6 +545,7 @@ async def resume_analysis_pipeline_task(
             "comparison_report": (
                 comparison_report.to_dict() if hasattr(comparison_report, "to_dict") else comparison_report
             ),
+            "comparison_preview_ref": preview_reference,
             "issue_ledger": issue_ledger_dict,
             "reviewed_issue_ledger": (
                 reviewed_ledger.to_dict() if reviewed_ledger and reviewed_ledger.issues else None

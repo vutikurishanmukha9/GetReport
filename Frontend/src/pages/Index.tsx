@@ -1,7 +1,7 @@
 import "@/styles/home.css";
+import { Footer } from "@/components/Footer";
 import { HeroSection } from "@/components/HeroSection";
 import { HomeCapabilities } from "@/components/home/HomeCapabilities";
-import { HomeFooter } from "@/components/home/HomeFooter";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { HomeIntro } from "@/components/home/HomeIntro";
 import { HomeTrustConversion } from "@/components/home/HomeTrustConversion";
@@ -18,7 +18,7 @@ export default function Index() {
         <HomeWorkflow />
         <HomeTrustConversion />
       </main>
-      <HomeFooter />
+      <Footer />
     </div>
   );
 }

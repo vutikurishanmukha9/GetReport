@@ -1,4 +1,4 @@
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, FileSpreadsheet } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const productLinks = [
@@ -26,9 +26,13 @@ export function Footer() {
   return (
     <footer className="site-footer">
       <div className="site-container">
-        <div className="footer-toolbar">
-          <nav className="footer-navigation" aria-label="Footer navigation">
-            <ul>
+        <div className="footer-main">
+          <Link to="/" className="footer-brand" aria-label="GetReport home">
+            <span className="footer-brand-mark" aria-hidden="true"><FileSpreadsheet /></span>
+            GetReport
+          </Link>
+          <nav aria-label="Footer navigation">
+            <ul className="footer-links">
               {productLinks.map(([label, to]) => (
                 <li key={to}>
                   <Link to={to}>{label}</Link>
@@ -36,26 +40,22 @@ export function Footer() {
               ))}
             </ul>
           </nav>
-
-          <button type="button" className="footer-top" onClick={returnToTop} aria-label="Back to top">
-            <ArrowUp aria-hidden="true" /> Top
-          </button>
         </div>
 
-        <div className="footer-signature">
-          <div className="footer-meta">
-            <p className="footer-copyright">&copy; {new Date().getFullYear()} GetReport</p>
-            <nav className="footer-subnav" aria-label="Workspace and legal links">
+        <div className="footer-meta">
+          <nav aria-label="Workspace and legal links">
+            <ul className="footer-links">
               {secondaryLinks.map(([label, to]) => (
-                <Link key={to} to={to}>
-                  {label}
-                </Link>
+                <li key={to}><Link to={to}>{label}</Link></li>
               ))}
-            </nav>
+            </ul>
+          </nav>
+          <div className="footer-end">
+            <p>&copy; {new Date().getFullYear()} GetReport</p>
+            <button type="button" className="footer-top" onClick={returnToTop} aria-label="Back to top">
+              <ArrowUp aria-hidden="true" /> Top
+            </button>
           </div>
-          <Link to="/" className="footer-wordmark" aria-label="GetReport home">
-            <span aria-hidden="true">GET - REPORT</span>
-          </Link>
         </div>
       </div>
     </footer>

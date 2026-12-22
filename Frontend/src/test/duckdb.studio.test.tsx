@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { MemoryRouter } from "react-router-dom";
 import { api } from "@/services/api";
 import { DuckDBSqlStudio } from "@/components/DuckDBSqlStudio";
+import { buildSqlRecipes, isAdditiveMeasureColumn, isSqlIdentifierColumn } from "@/components/sql-studio/utils";
 import { Analytics } from "@/pages/Analytics";
 import type { DatasetInfo } from "@/types/api";
 
@@ -343,5 +344,130 @@ describe("DuckDB SQL Studio UI/UX & integrations", () => {
       const el = screen.getByLabelText("SQL Query Input");
       expect(EditorView.findFromDOM(el)?.state.doc.toString()).toBe("SELECT COUNT(*) FROM dataset;");
     });
+  });
+
+  it("buildSqlRecipes dynamically adapts to schema roles, avoids ID columns, and generates quality/trend/window/template queries", () => {
+    expect(isSqlIdentifierColumn("row_id")).toBe(true);
+    expect(isSqlIdentifierColumn("customer_uuid")).toBe(true);
+    expect(isSqlIdentifierColumn("width")).toBe(false);
+    expect(isSqlIdentifierColumn("paid_amount")).toBe(false);
+
+    const recipes = buildSqlRecipes(
+      [
+        { name: "row_id", type: "VARCHAR", nullable: false, sample_values: ["R1", "R2"] },
+        { name: "order_date", type: "VARCHAR", nullable: true, sample_values: ["2026-01-05", "2026-02-10"] },
+        { name: "region", type: "VARCHAR", nullable: false, sample_values: ["EMEA", "APAC"] },
+        { name: "segment", type: "VARCHAR", nullable: false, sample_values: ["Enterprise", "SMB"] },
+        { name: "quantity", type: "INTEGER", nullable: false, sample_values: ["2", "5"] },
+        { name: "revenue", type: "DOUBLE", nullable: true, sample_values: ["100.5", "250"] },
+      ],
+      "dataset",
+      {
+        rows: 100,
+        columns: ["row_id", "order_date", "region", "segment", "quantity", "revenue"],
+        dtypes: {},
+        summary: {},
+        preview: [],
+        missing_values: {
+          revenue: { count: 12, percentage: 12 },
+          order_date: { count: 3, percentage: 3 },
+        },
+        duplicate_rows: 0,
+        numeric_columns: ["quantity", "revenue"],
+        categorical_columns: ["row_id", "region", "segment"],
+        memory_usage_mb: 0.5,
+      },
+    );
+
+    const labels = recipes.map((r) => r.label);
+    // Avoids suggesting "Top row_id" when real categorical columns exist
+    expect(labels).not.toContain("Top row_id");
+    expect(labels).toContain("Top region");
+    // Prioritizes "revenue" over "quantity"
+    expect(labels).toContain("Stats: revenue");
+    expect(labels).toContain("revenue by region");
+    // Dynamic quality, cross-tab, trend, correlation, window, and template recipes
+    expect(labels).toContain("Null Audit (2)");
+    expect(labels).toContain("Missing: revenue");
+    expect(labels).toContain("Dup IDs: row_id");
+    expect(labels).toContain("region × segment");
+    expect(labels).toContain("Monthly Trend: order_date");
+    expect(labels).toContain("Corr: revenue vs quantity");
+    expect(labels).toContain("Top 3 per region");
+    expect(labels).toContain("Pareto: region");
+    expect(labels).toContain("Running Total (order_date)");
+    expect(labels).toContain("Filter region ({{ value }})");
+    expect(labels).not.toContain("IQR Fences: revenue");
+    expect(labels).not.toContain("Duplicate Rows");
+    // String date column uses TRY_CAST safely
+    const trend = recipes.find((r) => r.id === "trend_monthly");
+    expect(trend?.sql).toContain('TRY_CAST("order_date" AS TIMESTAMP)');
+  });
+
+  it("buildSqlRecipes never emits rubbish SUM/Pareto/Running Total on non-additive metrics or clean-dataset noise", () => {
+    expect(isAdditiveMeasureColumn("revenue")).toBe(true);
+    expect(isAdditiveMeasureColumn("discount_rate")).toBe(false);
+    expect(isAdditiveMeasureColumn("age")).toBe(false);
+    expect(isAdditiveMeasureColumn("unit_price")).toBe(false);
+
+    const recipes = buildSqlRecipes(
+      [
+        { name: "customer_id", type: "INTEGER", nullable: false, sample_values: ["1", "2"] },
+        { name: "year", type: "INTEGER", nullable: false, sample_values: ["2025", "2026"] },
+        { name: "notes", type: "VARCHAR", nullable: true, sample_values: ["Very long customer support comment explaining the entire ticket history"] },
+        { name: "order_date", type: "DATE", nullable: false, sample_values: ["2026-01-01"] },
+        { name: "tier", type: "VARCHAR", nullable: false, sample_values: ["Gold", "Silver"] },
+        { name: "rating", type: "DOUBLE", nullable: false, sample_values: ["4.5", "3.8"] },
+        { name: "age", type: "INTEGER", nullable: false, sample_values: ["29", "41"] },
+      ],
+      "dataset",
+      {
+        rows: 50,
+        columns: ["customer_id", "year", "notes", "order_date", "tier", "rating", "age"],
+        dtypes: {},
+        summary: {},
+        preview: [],
+        missing_values: {
+          customer_id: { count: 0, percentage: 0 },
+          rating: { count: 0, percentage: 0 },
+        },
+        duplicate_rows: 0,
+        numeric_columns: ["customer_id", "year", "rating", "age"],
+        categorical_columns: ["notes", "tier"],
+        memory_usage_mb: 0.1,
+      },
+    );
+
+    const labels = recipes.map((r) => r.label);
+    // No ID / free-text / calendar-year rubbish
+    expect(labels).not.toContain("Top notes");
+    expect(labels).not.toContain("Stats: customer_id");
+    expect(labels).not.toContain("Stats: year");
+    // No noisy null/dupe queries on a clean dataset
+    expect(labels).not.toContain("Null Audit");
+    expect(labels).not.toContain("Duplicate Rows");
+    // Non-additive metric uses AVG, NEVER SUM / Pareto / Running Total
+    expect(labels).toContain("Avg rating by tier");
+    expect(labels).not.toContain("Pareto: tier");
+    expect(labels).not.toContain("Running Total (order_date)");
+    const trend = recipes.find((r) => r.id === "trend_monthly");
+    expect(trend?.sql).not.toContain("SUM(");
+    expect(trend?.sql).toContain("AVG(");
+  });
+
+  it("avoids unsupported recipe types, stale metadata, reserved names, and generated rank collisions", () => {
+    const info = {
+      ...makeInfo(),
+      missing_values: { old_amount: { count: 1, percentage: 5 } },
+    };
+    const recipes = buildSqlRecipes([
+      ["revenue", "DOUBLE"], ["amount", "BIGINT[]"], ["clock", "TIME_NS"],
+      ["duration", "INTERVAL"], ["group_rank", "INTEGER"], ["region", "VARCHAR"],
+    ].map(([name, type]) => ({ name, type, nullable: true, sample_values: [] })), "order", info);
+
+    expect(recipes.find((recipe) => recipe.id === "preview")?.sql).toContain('FROM "order"');
+    expect(recipes.find((recipe) => recipe.id === "quantiles")?.sql).toContain('ISFINITE("revenue")');
+    expect(recipes.find((recipe) => recipe.id === "top_per_group")?.sql).toContain("WHERE group_rank_1 <= 3");
+    expect(recipes.some((recipe) => ["trend_monthly", "running_total", "correlation", "filter_nulls"].includes(recipe.id))).toBe(false);
   });
 });

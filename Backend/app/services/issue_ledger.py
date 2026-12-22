@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 import polars as pl
+from app.services.row_comparison import RowComparison
 
 logger = logging.getLogger(__name__)
 
@@ -621,7 +622,7 @@ def _detect_duplicate_issues(df: pl.DataFrame) -> list[Issue]:
             affected_pct=dup_pct,
             description=desc,
             suggested_fix="Remove duplicate rows",
-            fix_code="df = df.unique()",
+            fix_code="df = df.unique(keep='first', maintain_order=True)",
         ))
 
     # ── Near-duplicate detection (column-subset scan) ──
@@ -1839,11 +1840,46 @@ def _count_changed_values(df_before: pl.DataFrame, df_after: pl.DataFrame, colum
     return abs(df_before.height - df_after.height)
 
 
+def _uses_text_column(code: str, column: str) -> bool:
+    """Identify text operations on the original column, independent of any explicit cast."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "str":
+            access = node
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+            access = node.func
+            arg = node.args[0]
+            if access.attr == "is_in" and isinstance(arg, (ast.List, ast.Tuple, ast.Set)):
+                values = arg.elts
+            elif access.attr == "replace" and isinstance(arg, ast.Dict):
+                values = arg.keys
+            else:
+                continue
+            if not values or not all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in values):
+                continue
+        else:
+            continue
+        receiver = access.value
+        if not isinstance(receiver, ast.Call) or not receiver.args:
+            continue
+        function, target = receiver.func, receiver.args[0]
+        if (isinstance(function, ast.Attribute) and function.attr == "col"
+                and isinstance(function.value, ast.Name) and function.value.id == "pl"
+                and isinstance(target, ast.Constant) and target.value == column):
+            return True
+    return False
+
+
 def apply_remediation_with_audit(
     df: pl.DataFrame,
     ledger: IssueLedger,
     dag: Any | None = None,
     selected_ids: list[str] | None = None,
+    row_comparison: RowComparison | None = None,
 ) -> tuple[pl.DataFrame, dict[str, Any]]:
     """
     Apply approved/modified/selected IssueLedger fixes with TransformationDAG audit tracking.
@@ -1883,7 +1919,27 @@ def apply_remediation_with_audit(
         return df, audit
 
     applied_cols_seen: set[str] = set()
+    input_schema = df.schema
     for issue in issues_to_apply:
+        column = issue.column
+        if (
+            issue.status == "approved" and column in input_schema
+            and issue.fix_code and not issue.fix_code.startswith("#")
+        ):
+            current_type = df.schema.get(column)
+            reason = None
+            if current_type is None:
+                reason = "An earlier rule removed the column."
+            elif (
+                input_schema[column] == pl.String and current_type != pl.String
+                and _uses_text_column(issue.fix_code, column)
+            ):
+                reason = f"An earlier rule converted the column from text to {current_type}."
+            if reason:
+                audit.setdefault("skipped", []).append({
+                    "id": issue.id, "issue_type": issue.issue_type, "column": column, "reason": reason,
+                })
+                continue
         step_start = time.perf_counter()
         df_before = df.clone()
         df, ok, err = _validate_and_exec_issue_fix(df, issue)
@@ -1898,6 +1954,8 @@ def apply_remediation_with_audit(
             continue
 
         rows_delta = df_before.height - df.height
+        if row_comparison is not None:
+            row_comparison.record_remediation(df_before, df, issue.fix_code, column=issue.column, issue_type=issue.issue_type)
         values_changed = _count_changed_values(df_before, df, issue.column)
         if issue.issue_type == "duplicates" and rows_delta > 0:
             audit["duplicates_removed"] += rows_delta

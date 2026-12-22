@@ -26,6 +26,50 @@ export interface CleaningReport {
   row_triage?: Record<string, PrimitiveValue>;
 }
 
+interface ComparisonValues {
+  before: number;
+  after: number;
+  delta: number;
+}
+
+export interface ComparisonReport {
+  summary: Record<"rows" | "cols" | "completeness" | "uniqueness", ComparisonValues> &
+    Partial<Record<"missing" | "duplicates", ComparisonValues>>;
+  columns: Record<string, {
+    column_before?: string | null;
+    dtype_before: string;
+    dtype_after: string;
+    metrics: (ComparisonValues & { metric: string })[];
+  }>;
+  removed_columns?: Record<string, string>;
+  added_columns?: Record<string, string>;
+}
+
+interface RowExampleCell {
+  column: string;
+  before: string;
+  after?: string;
+  rule?: string;
+}
+
+export interface RowComparisonExample {
+  source_row: number;
+  cells: RowExampleCell[];
+  changed_cells?: number;
+  reason?: string;
+}
+
+export type RowComparisonResponse =
+  | { status: "unavailable" | "expired" }
+  | {
+      status: "ready";
+      expires_at: number;
+      edited_count: number;
+      removed_count: number;
+      edited: RowComparisonExample[];
+      removed: RowComparisonExample[];
+    };
+
 export interface AnalysisSummary {
   [col: string]: {
     count?: number;
@@ -205,6 +249,7 @@ export interface ApiResponse {
   filename: string;
   info: DatasetInfo;
   cleaning_report: CleaningReport;
+  comparison_report?: ComparisonReport;
   analysis: AnalysisResult;
   charts: Charts;
   insights: InsightResult;

@@ -77,11 +77,21 @@ export interface QueryHistoryItem {
   status: "success" | "error";
 }
 
+export type RecipeCategory =
+  | "explore"
+  | "quality"
+  | "aggregate"
+  | "trend"
+  | "stats"
+  | "window"
+  | "template";
+
 export interface QueryRecipe {
   id: string;
   label: string;
   sql: string;
   description: string;
+  category?: RecipeCategory;
 }
 
 export type SchemaTypeFilter = "all" | "numeric" | "text" | "temporal";

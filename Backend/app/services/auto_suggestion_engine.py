@@ -1696,6 +1696,8 @@ def _ex_lowercase(df, s):
 
 def _ex_cast_bool(df, s):
     c = s["column"]
+    if df.schema[c] == pl.Boolean:
+        return df
     return df.with_columns(_bool_expr(pl.col(c)).alias(c))
 
 def _ex_coerce_numeric(df, s):

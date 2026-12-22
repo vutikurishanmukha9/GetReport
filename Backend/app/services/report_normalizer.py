@@ -509,18 +509,16 @@ def extract_before_after_metrics(
     comparison_report: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Return real before/after comparison metrics if available (never synthetic numbers)."""
-    if isinstance(cleaning_report, dict):
-        ba = cleaning_report.get("before_after")
-        if isinstance(ba, list) and ba:
-            return [m for m in ba if isinstance(m, dict)]
+    legacy = cleaning_report.get("before_after") if isinstance(cleaning_report, dict) else None
+    fallback = [m for m in legacy if isinstance(m, dict)] if isinstance(legacy, list) else []
 
     if hasattr(comparison_report, "to_dict"):
         comparison_report = comparison_report.to_dict()
     if not isinstance(comparison_report, dict):
-        return []
+        return fallback
     summary = comparison_report.get("summary")
     if not isinstance(summary, dict) or not summary:
-        return []
+        return fallback
 
     def _pair(flat_b: str, flat_a: str, nested_key: str) -> tuple[Any, Any]:
         nb = summary.get(flat_b)
@@ -551,6 +549,8 @@ def extract_before_after_metrics(
         })
     nulls_b = summary.get("missing_before") if summary.get("missing_before") is not None else summary.get("nulls_before")
     nulls_a = summary.get("missing_after") if summary.get("missing_after") is not None else summary.get("nulls_after")
+    if nulls_b is None or nulls_a is None:
+        nulls_b, nulls_a = _pair("missing_before", "missing_after", "missing")
     if nulls_b is not None and nulls_a is not None:
         metrics.append({
             "metric": "Missing Cells",
@@ -558,23 +558,44 @@ def extract_before_after_metrics(
             "after": nulls_a,
             "delta": int(nulls_a) - int(nulls_b),
         })
-    comp_b, comp_a = _pair("completeness_before", "completeness_after", "completeness")
-    if comp_b is not None and comp_a is not None:
+    dupes_b, dupes_a = _pair("duplicates_before", "duplicates_after", "duplicates")
+    if dupes_b is not None and dupes_a is not None:
         metrics.append({
-            "metric": "Completeness Score",
-            "before": round(float(comp_b), 2),
-            "after": round(float(comp_a), 2),
-            "delta": round(float(comp_a) - float(comp_b), 2),
+            "metric": "Duplicate Rows",
+            "before": dupes_b,
+            "after": dupes_a,
+            "delta": int(dupes_a) - int(dupes_b),
         })
-    uniq_b, uniq_a = _pair("uniqueness_before", "uniqueness_after", "uniqueness")
-    if uniq_b is not None and uniq_a is not None:
+    for key, label in (("completeness", "Completeness Score"), ("uniqueness", "Uniqueness Score")):
+        before, after = _pair(f"{key}_before", f"{key}_after", key)
+        if before is None or after is None:
+            continue
+        delta = summary.get(key, {}).get("delta") if isinstance(summary.get(key), dict) else None
+        if delta is None:
+            delta = float(after) - float(before)
+        before_available = rows_b != 0 and cols_b != 0
+        after_available = rows_a != 0 and cols_a != 0
         metrics.append({
-            "metric": "Uniqueness Score",
-            "before": round(float(uniq_b), 2),
-            "after": round(float(uniq_a), 2),
-            "delta": round(float(uniq_a) - float(uniq_b), 2),
+            "metric": label,
+            "before": round(float(before), 2) if before_available else None,
+            "after": round(float(after), 2) if after_available else None,
+            "delta": round(float(delta), 2) if before_available and after_available else None,
         })
-    return metrics
+    return metrics or fallback
+
+
+def format_comparison_values(metric: dict[str, Any]) -> tuple[str, str, str]:
+    percentage = "Score" in str(metric.get("metric", ""))
+
+    def display(key: str, suffix: str) -> str:
+        value = metric.get(key)
+        if not isinstance(value, (int, float)):
+            return "-"
+        sign = "+" if key == "delta" and value > 0 else ""
+        number = f"{value:,.2f}".rstrip("0").rstrip(".")
+        return f"{sign}{number}{suffix if percentage else ''}"
+
+    return display("before", "%"), display("after", "%"), display("delta", " pp")
 
 
 def extract_security_scan(analysis: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -725,10 +746,10 @@ def normalize_analysis_for_reports(
     # 8. Cleaning before/after + triage
     cr = data.get("cleaning_report")
     comp = data.get("comparison_report") or (job_result.get("comparison_report") if isinstance(job_result, dict) else None)
-    if isinstance(cr, dict):
-        cr_copy = dict(cr)
+    if isinstance(cr, dict) or isinstance(comp, dict):
+        cr_copy = dict(cr) if isinstance(cr, dict) else {}
         ba = extract_before_after_metrics(cr_copy, comp)
-        if ba and not cr_copy.get("before_after"):
+        if ba:
             cr_copy["before_after"] = ba
         triage_summary = extract_triage_summary(cr_copy)
         if triage_summary and not cr_copy.get("triage_normalized"):

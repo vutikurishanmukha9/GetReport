@@ -22,7 +22,7 @@ interface SqlCommandPaletteProps {
   savedQueries: GoldenQueryItem[];
   history: QueryHistoryItem[];
   onInsertSnippet: (snippet: string) => void;
-  onLoadAndRunSql: (sql: string, isSaved: boolean) => void;
+  onLoadAndRunSql: (sql: string, isSaved: boolean, autoRun?: boolean) => void;
   onRunAction: (action: "run" | "format" | "explain" | "export" | "clear") => void;
 }
 
@@ -99,10 +99,19 @@ export function SqlCommandPalette({
                   {recipes.map((recipe) => (
                     <CommandItem
                       key={`cmd-recipe-${recipe.id}`}
-                      onSelect={() => closeAnd(() => onLoadAndRunSql(recipe.sql, false))}
+                      value={`${recipe.label} ${recipe.category ?? ""} ${recipe.description}`}
+                      onSelect={() =>
+                        closeAnd(() => onLoadAndRunSql(recipe.sql, false, recipe.category !== "template"))
+                      }
                     >
-                      <Code2 className="mr-2 h-3.5 w-3.5 text-brand dark:text-success" />
-                      <span>{recipe.label}</span>
+                      <Code2 className="mr-2 h-3.5 w-3.5 text-brand dark:text-success shrink-0" />
+                      <div className="flex flex-col min-w-0 flex-1 mr-2">
+                        <span className="truncate">{recipe.label}</span>
+                        <span className="text-[10px] text-muted-foreground truncate">{recipe.description}</span>
+                      </div>
+                      {recipe.category && (
+                        <CommandShortcut className="uppercase">{recipe.category}</CommandShortcut>
+                      )}
                     </CommandItem>
                   ))}
                 </CommandGroup>

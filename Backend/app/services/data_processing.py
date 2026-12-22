@@ -13,6 +13,7 @@ import zipfile
 from fastapi import UploadFile, HTTPException
 from app.core.config import settings
 from app.services.transformation_dag import TransformationDAG, create_dag
+from app.services.row_comparison import RowComparison
 from app.services.date_cleaning import (
     analyze_date_column,
     format_date_text,
@@ -1274,6 +1275,7 @@ def clean_data(
     dataset_name: str = "",
     row_intelligence: bool = True,
     triage_config: RowTriageConfig | None = None,
+    row_comparison: RowComparison | None = None,
 ) -> tuple[pl.DataFrame, CleaningReport, "TransformationDAG"]:
     """
     Clean the dataframe with optional transformation tracking.
@@ -1312,6 +1314,8 @@ def clean_data(
     new_cols = _build_unique_snake_columns(df.columns)
     df = df.rename(new_cols)
     report.columns_renamed = new_cols
+    if row_comparison is not None:
+        row_comparison.update_columns(df, new_cols)
     
     # Only add node if columns actually changed
     changed_cols = {k: v for k, v in new_cols.items() if k != v}
@@ -1356,6 +1360,8 @@ def clean_data(
             dropped_ids = [int(i) for i in triage.row_ids[drop_mask][:1000]]
             df = df.filter(pl.Series(~drop_mask))
             surviving_ids = surviving_ids[~drop_mask]
+            if row_comparison is not None:
+                row_comparison.keep_rows(~drop_mask, "Non-data row removed")
             dropped = int(drop_mask.sum())
             report.non_data_rows_dropped = dropped
             dag.add_node(
@@ -1390,6 +1396,8 @@ def clean_data(
                 df = df.filter(pl.Series(row_keep))
                 if len(surviving_ids) == len(row_keep):
                     surviving_ids = surviving_ids[row_keep]
+                if row_comparison is not None:
+                    row_comparison.keep_rows(row_keep, "Cleaning rule removed a row with a missing value")
                 dag.add_node(
                     operation="drop_null_rows",
                     df_before=df_before,
@@ -1603,6 +1611,14 @@ def clean_data(
                     from app.services.auto_suggestion_engine import apply_suggestion, _EXECUTORS
                     if action in _EXECUTORS:
                         df = apply_suggestion(df, {"action": action, "column": target_col, **rule})
+                        if row_comparison is not None:
+                            if action in {"drop_rows", "drop_empty_rows", "drop_duplicate_rows", "drop_duplicate_keys"}:
+                                row_comparison.select_rows(
+                                    df_before, df, "Cleaning rule removed the row", ordered=True,
+                                    keep="first" if action == "drop_duplicate_rows" else None,
+                                )
+                            elif action == "rename_columns":
+                                row_comparison.update_columns(df, dict(zip(df_before.columns, df.columns)))
                         dag.add_node(
                             operation=action,
                             df_before=df_before,
@@ -1635,9 +1651,13 @@ def clean_data(
                 df = df.filter(pl.Series(first_mask))
                 if len(surviving_ids) == len(first_mask):
                     surviving_ids = surviving_ids[first_mask]
+                if row_comparison is not None:
+                    row_comparison.keep_rows(first_mask, "Exact duplicate removed")
             except Exception:
                 if triage is None:
                     df = df.unique(maintain_order=True)
+                    if row_comparison is not None:
+                        row_comparison.select_rows(df_before, df, "Exact duplicate removed", ordered=True)
                 else:
                     logger.warning("Duplicate check unavailable; retaining records", exc_info=True)
         dups_removed = init_rows - df.height
@@ -2025,6 +2045,8 @@ def clean_data(
     report.timing_ms = (time.perf_counter() - start_time) * 1000
     report.finalize()
 
+    if row_comparison is not None:
+        row_comparison.update_columns(df)
     return df, report, dag
 
 # ─── Dataset Info (Polars) ───────────────────────────────────────────────────
